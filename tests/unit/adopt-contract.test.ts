@@ -155,6 +155,54 @@ describe("an imported folder", () => {
   });
 });
 
+describe("an undo that stops half-way", () => {
+  const imported = async () => {
+    const a = fresh();
+    fs.mkdirSync(path.dirname(a.settingsFile), { recursive: true });
+    fs.writeFileSync(a.settingsFile, "publish: true\n");
+    await adopt(input(a));
+    const other = second();
+    await importEdge({ ...input(a), folder: other.folder, exec: other.exec });
+    return { a, other };
+  };
+  const undone = (a: Machine, other: Machine) => {
+    expect(fs.existsSync(markerOf(a.folder))).toBe(false);
+    expect(fs.existsSync(markerOf(other.folder))).toBe(false);
+    expect(fs.readFileSync(a.settingsFile, "utf-8")).toBe("publish: true\n");
+    expect(fs.existsSync(path.join(a.folder, "adopt-backup"))).toBe(false);
+  };
+
+  it("changes nothing when an imported folder is busy, and works the next time", async () => {
+    const { a, other } = await imported();
+    const settings = fs.readFileSync(a.settingsFile, "utf-8");
+    holdAsDen(other.folder);
+    expect(await codeOf(() => undoAdopt({ ...input(a), lockWaitMs: 100 }))).toBe("edge_busy");
+    expect(fs.readFileSync(a.settingsFile, "utf-8")).toBe(settings);
+    fs.rmSync(lockOf(other.folder));
+    await undoAdopt(input(a));
+    undone(a, other);
+  });
+
+  it("can be run again after it failed with the old files already back", async () => {
+    const { a, other } = await imported();
+    const mark = fs.readFileSync(markerOf(other.folder), "utf-8");
+    fs.rmSync(markerOf(other.folder));
+    fs.mkdirSync(markerOf(other.folder));
+    expect(await codeOf(() => undoAdopt(input(a)))).toBeDefined();
+    fs.rmdirSync(markerOf(other.folder));
+    fs.writeFileSync(markerOf(other.folder), mark);
+    await undoAdopt(input(a));
+    undone(a, other);
+  });
+
+  it("still finishes when an imported folder has been deleted", async () => {
+    const { a, other } = await imported();
+    fs.rmSync(other.folder, { recursive: true });
+    await undoAdopt(input(a));
+    expect(fs.existsSync(markerOf(a.folder))).toBe(false);
+  });
+});
+
 describe("claims left by a Den that no longer exists", () => {
   const dead = (over: FixtureOptions = {}) => fresh({ denGone: true, marker: false, ...over });
 
@@ -186,6 +234,38 @@ describe("claims left by a Den that no longer exists", () => {
     const m = dead({ headerNetworks: ["shop-acme_default"], edgeExtraNetworks: ["shop-acme_default"] });
     await adopt(input(m));
     expect(fs.readFileSync(m.settingsFile, "utf-8")).not.toContain("shop-acme_default");
+  });
+
+  it("do not take a network of the person's own that only starts with the stack's name", async () => {
+    const m = dead({ edgeExtraNetworks: ["shop-proxy", "shop-acme_default", "shop-acme--db"] });
+    await adopt(input(m));
+    const settings = fs.readFileSync(m.settingsFile, "utf-8");
+    expect(settings).toContain("shop-proxy");
+    expect(settings).not.toContain("shop-acme_default");
+    expect(settings).not.toContain("shop-acme--db");
+  });
+
+  const claim = (m: Machine, stack: string, root?: string) =>
+    fs.writeFileSync(path.join(m.folder, "claims", `${stack}.json`), JSON.stringify({ id: "den1", name: "acme", ...(root ? { root } : {}) }));
+
+  it("stay while one of that owner's folders is still there", async () => {
+    const m = dead();
+    const live = path.join(m.root, "live");
+    fs.mkdirSync(live);
+    claim(m, "two", live);
+    expect(await codeOf(() => adopt(input(m)))).toBe("den_too_old");
+  });
+
+  it("stay when the owner's folder cannot be read", async () => {
+    const m = dead();
+    fs.symlinkSync(m.denRoot, m.denRoot);
+    expect(await codeOf(() => adopt(input(m)))).toBe("den_too_old");
+  });
+
+  it("stay when one of that owner's claims names no folder", async () => {
+    const m = dead();
+    claim(m, "two");
+    expect(await codeOf(() => adopt(input(m)))).toBe("den_too_old");
   });
 
   it("stay, and stop adopt, while a container they route to runs", async () => {
