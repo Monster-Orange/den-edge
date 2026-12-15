@@ -19,6 +19,7 @@ export interface FixtureOptions {
   containerNetworks?: string[];
   label?: string;
   edgeExtraNetworks?: string[];
+  denGone?: boolean;
 }
 
 export interface Machine {
@@ -32,6 +33,10 @@ export interface Machine {
   running: boolean;
   networks: Record<string, string[]>;
   label: string;
+  denRoot: string;
+  up: Set<string>;
+  projects: string[] | null;
+  onCall?: (args: string[]) => void;
 }
 
 const stackFile = (stack: string, container: string, rule = "Host(`web.STACK.acme.localhost`)") => `http:
@@ -83,10 +88,15 @@ export function machine(over: FixtureOptions = {}): Machine {
     running: true,
     networks: { "shop-web-1": over.containerNetworks ?? ["acme-edge"], "blog-web-1": ["acme-edge"] },
     label: over.label ?? folder,
+    denRoot: path.join(root, "den-install"),
+    up: new Set(),
+    projects: [],
     exec: (cmd, args) => {
       m.calls.push([cmd, ...args]);
       if (cmd !== "docker") return { code: 1, out: "", err: "unexpected" };
+      m.onCall?.(args);
       if (args[0] === "version") return { code: 0, out: "27.0", err: "" };
+      if (args[0] === "ps") return m.projects ? { code: 0, out: m.projects.join("\n"), err: "" } : { code: 1, out: "", err: "daemon down" };
       if (args[0] !== "inspect") return { code: 1, out: "", err: "unexpected" };
       const name = args.at(-1)!;
       if (name === "acme-edge") {
@@ -95,6 +105,7 @@ export function machine(over: FixtureOptions = {}): Machine {
       }
       const nets = m.networks[name];
       if (!nets) return { code: 1, out: "", err: "No such object" };
+      if (args.some((a) => a.includes(".State.Running"))) return { code: 0, out: String(m.up.has(name)), err: "" };
       return { code: 0, out: JSON.stringify(Object.fromEntries(nets.map((n) => [n, {}]))), err: "" };
     },
   };
@@ -102,7 +113,8 @@ export function machine(over: FixtureOptions = {}): Machine {
   fs.writeFileSync(path.join(folder, "compose.yml"), "name: acme-edge\nservices:\n  edge:\n    container_name: acme-edge\n");
   fs.writeFileSync(path.join(folder, "dynamic", "000-den.yml"), "http:\n  routers: {}\n");
   fs.writeFileSync(path.join(folder, "dynamic", "stack-shop.yml"), stackFile("shop", "shop-web-1"));
-  const owner = { id: "den1", name: "acme", root: "/srv/acme", ...(over.marker === false ? {} : { edgeMarker: 1 }) };
+  if (!over.denGone) fs.mkdirSync(m.denRoot);
+  const owner = { id: "den1", name: "acme", root: m.denRoot, ...(over.marker === false ? {} : { edgeMarker: 1 }) };
   if (over.headerNetworks) {
     const header = { ...owner, stack: "shop", networks: over.headerNetworks };
     fs.writeFileSync(path.join(folder, "dynamic", "stack-shop.yml"), `# den-claim: ${JSON.stringify(header)}\n${stackFile("shop", "shop-web-1")}`);
@@ -145,5 +157,5 @@ export function snapshot(dir: string): Record<string, string> {
 }
 
 export const mutating = (calls: string[][]): string[][] =>
-  calls.filter(([cmd, sub]) => cmd !== "docker" || !["inspect", "version"].includes(sub!));
+  calls.filter(([cmd, sub]) => cmd !== "docker" || !["inspect", "version", "ps"].includes(sub!));
 export { stackFile };

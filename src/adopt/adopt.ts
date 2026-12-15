@@ -42,11 +42,19 @@ export interface AdoptInput {
   stateDir: string;
   settingsFile: string;
   exec: Exec;
+  lockWaitMs?: number;
+}
+
+export interface Dropped {
+  stack: string;
+  owner: string;
+  root: string;
 }
 
 export interface AdoptResult {
   container: string;
   claims: number;
+  dropped: Dropped[];
 }
 
 export const MARKER_FILE = "den-edge-adopted.json";
@@ -520,11 +528,11 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
       if (pointer) fs.rmSync(pointerFile(stateDir), { force: true });
       throw e;
     }
-    return { container, claims: count(sets) };
+    return { container, claims: count(sets), dropped: [] };
   });
 }
 
-export async function undoAdopt(input: Pick<AdoptInput, "stateDir" | "settingsFile">): Promise<void> {
+export async function undoAdopt(input: Pick<AdoptInput, "stateDir" | "settingsFile" | "lockWaitMs">): Promise<void> {
   const root = pointerRoot(input.stateDir);
   const marker = root ? readJson(path.join(root, MARKER_FILE)) : undefined;
   if (!root || !isObject(marker) || !isObject(marker.kept)) throw new AdoptError("not_adopted", [input.stateDir]);
@@ -545,6 +553,6 @@ export async function importEdge(input: AdoptInput): Promise<AdoptResult> {
     const { sets, owners } = readStacks(folder, { exec: input.exec, edgeNetworks: [] });
     assertDensKnowMarker(owners);
     await importAll(root, sets);
-    return { container, claims: count(sets) };
+    return { container, claims: count(sets), dropped: [] };
   });
 }
