@@ -129,6 +129,19 @@ describe("the server", () => {
     expect(Object.keys(compose.networks)).toContain("apps-network");
   });
 
+  it.each([
+    ["docker_labels: { network: apps-network }\n", "apps-network"],
+    ["networks: [shared-net]\n", "shared-net"],
+  ])("says which network is missing when the proxy cannot join it (%#)", async (config, network) => {
+    fs.writeFileSync(path.join(dir, "config.yml"), config);
+    docker.missingNetworks = [network];
+    const { edge } = await start();
+    const r = await edge.register("d1", den("one"));
+    expect(r).toMatchObject({ applied: false, problem: "network_missing" });
+    expect((await edge.status()).problem).toBeUndefined();
+    expect(docker.calls.some((c) => c.includes("up"))).toBe(false);
+  });
+
   it("publishes no port behind a front proxy", async () => {
     fs.writeFileSync(path.join(dir, "config.yml"), "publish: false\n");
     const { edge } = await start();
