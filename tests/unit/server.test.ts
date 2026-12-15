@@ -153,6 +153,19 @@ describe("the server", () => {
     expect(ups()).toBe(plain + 1);
   });
 
+  it("runs compose up again after one failed, even though the file did not change", async () => {
+    const { edge, server } = await start();
+    const ups = () => docker.calls.filter((c) => c.includes("compose") && c.includes("up")).length;
+    await edge.register("d1", { ...den("one"), domains: [{ name: "plain.localhost", tls: { strategy: "none" } }] });
+    const before = ups();
+    docker.failUps = 1;
+    const failed = await edge.register("d2", den("two"));
+    expect(failed).toMatchObject({ applied: false, problem: "docker_down" });
+    expect(ups()).toBe(before + 1);
+    expect((await server.refresh()).applied).toBe(true);
+    expect(ups()).toBe(before + 2);
+  });
+
   it("gives a Den's own extra routes no proof", async () => {
     const { edge } = await start();
     const one = await edge.register("d1", den("one"));

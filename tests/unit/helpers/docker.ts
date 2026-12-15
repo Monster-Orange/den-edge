@@ -10,6 +10,7 @@ export interface FakeDocker {
   synced: string;
   mkcertFails: string[];
   caRoots: (string | undefined)[];
+  failUps: number;
 }
 
 export function fakeDocker(stateDir: () => string): FakeDocker {
@@ -23,6 +24,7 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
     synced: "",
     mkcertFails: [],
     caRoots: [],
+    failUps: 0,
     exec: (cmd, args, opts) => {
       fake.calls.push([cmd, ...args]);
       if (cmd === "mkcert") {
@@ -36,6 +38,10 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
         return ok();
       }
       if (!fake.up) return fail("Cannot connect to the Docker daemon");
+      if (args[0] === "compose" && args.includes("up") && fake.failUps > 0) {
+        fake.failUps--;
+        return fail("pull failed");
+      }
       if (args[0] === "inspect") {
         if (!fake.running) return fail("No such object");
         return ok(args.join(" ").includes("Labels") ? (fake.label ?? stateDir()) : "true");
