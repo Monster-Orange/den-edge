@@ -19,10 +19,12 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+  real-docker:
+    uses: ./.github/workflows/real-docker.yml
   ci-ok:
     if: always()
-    needs: [checks]
+    needs: [checks, real-docker]
     runs-on: ubuntu-latest
     steps:
-      - if: needs.checks.result != 'success'
+      - if: needs.checks.result != 'success' || needs.real-docker.result != 'success'
         run: exit 1
