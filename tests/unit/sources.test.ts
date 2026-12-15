@@ -13,7 +13,7 @@ const closers: (() => Promise<void>)[] = [];
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "edge-src-"));
-  docker = fakeDocker(() => dir);
+  docker = fakeDocker(() => path.join(dir, "state"));
 });
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
@@ -60,10 +60,11 @@ describe("routes.d", () => {
   });
 
   it("rejects a file that asks for a host another owns, whole, and serves the others", async () => {
+    const { server, edge } = await start();
+    await edge.register("d1", den("one"));
     write(routesD(), "a-good.yml", routeFile("good", ["good.acme.localhost"]));
     write(routesD(), "b-bad.yml", routeFile("bad", ["fine.acme.localhost", "one.acme.localhost"]));
-    const { edge } = await start();
-    await edge.register("d1", den("one"));
+    await server.refresh();
     expect(served("good.acme.localhost")).toBe(true);
     expect(served("fine.acme.localhost")).toBe(false);
     expect(await rejected(edge)).toEqual([
@@ -120,8 +121,9 @@ describe("include folders", () => {
   ])("refuses a raw file with %s", async (_what, text, code) => {
     settings();
     write(raw(), "x.yml", text);
-    const { edge } = await start();
+    const { server, edge } = await start();
     await edge.register("d1", den("one"));
+    await server.refresh();
     expect(Object.keys(docker.files).filter((f) => f.startsWith("inc-"))).toEqual([]);
     expect(await rejected(edge)).toEqual([expect.objectContaining({ code })]);
   });
