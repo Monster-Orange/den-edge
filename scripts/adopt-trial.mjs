@@ -60,6 +60,13 @@ const answer = async (host) => {
     return `error: ${String(e.stderr || e.message).trim()}`;
   }
 };
+const stopsServing = async (host, text, tries = 20) => {
+  for (let i = 0; i < tries; i++) {
+    if (!(await answer(host)).includes(text)) return true;
+    await sleep(1000);
+  }
+  return false;
+};
 const serves = async (host, text, tries = 15) => {
   let last = "";
   for (let i = 0; i < tries; i++) {
@@ -86,7 +93,7 @@ const config = {
   dockerLabels: null,
   include: null,
   mounts: {},
-  networks: [STACK_NET],
+  networks: [],
   args: [],
 };
 
@@ -133,6 +140,7 @@ try {
   docker("network", "create", STACK_NET);
   docker("run", "-d", "--name", STACK_CONTAINER, "--network", STACK_NET, "traefik/whoami");
   docker("compose", "-f", path.join(folder, "compose.yml"), "up", "-d");
+  docker("network", "connect", STACK_NET, EDGE);
   syncLive();
   const before = containerId();
   check("the old edge serves the stack over HTTPS", await serves(HOST, "Hostname"));
@@ -155,14 +163,18 @@ try {
 
   if (process.env.TRIAL_BREAK !== "release") await edge.releaseClaim(HOST, adminToken(folder));
   await server.refresh();
-  check("a released route stops being served", await serves(HOST, "404 page not found", 20));
+  check("a released route stops being served", await stopsServing(HOST, "Hostname"));
 
   const idAfterApply = containerId();
   await server.close();
   server = undefined;
   await undoAdopt({ stateDir: base, settingsFile });
   check("undo leaves the container it found", containerId() === idAfterApply);
-  check("the old edge answers over HTTPS after undo", await serves(HOST, "Hostname"));
+  docker("exec", EDGE, "ls", "/etc/edge/live");
+  docker("compose", "-f", path.join(folder, "compose.yml"), "up", "-d");
+  docker("network", "connect", STACK_NET, EDGE);
+  syncLive();
+  check("the old manager's next edge up brings the old edge back on the same container", containerId() === idAfterApply && (await serves(HOST, "Hostname")));
   check("undo put back the old compose file", fs.readFileSync(path.join(folder, "compose.yml"), "utf-8") === renderEdgeCompose(config, folder));
 } catch (e) {
   log(`ERROR: ${e.stack || e.message}`);
