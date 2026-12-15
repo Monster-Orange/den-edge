@@ -1,0 +1,95 @@
+# Publishes @monster-orange/den-edge with npm trusted publishing: no token anywhere, in CI or out.
+#
+# - A push to main whose package.json version is not on npm yet is the release: the checks, the tarball, `npm publish`
+#   over OIDC with provenance, then the tag v<version> and a GitHub release with the tarball.
+# - A version already on npm: nothing runs past the first step (a release is made once).
+# - A prerelease version (1.2.3-dev.1) never publishes, so main can carry work toward a version.
+# - The package's first publish is by hand: npm lets a trusted publisher be set only on a package that exists.
+#   Until the package exists on npm, this workflow warns and stops.
+name: release
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest # trusted publishing takes GitHub-hosted runners only
+    timeout-minutes: 60 # npm can take ~20 min to serve an accepted (202) upload
+    permissions:
+      contents: write # the tag and the GitHub release
+      id-token: write # the OIDC token npm trusts, instead of any npm token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.14.0
+          registry-url: https://registry.npmjs.org
+      - name: Is this version on npm yet?
+        id: version
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          release=true
+          case "$version" in *-*) echo "$version is a prerelease: never published"; release=false;; esac
+          if [ "$release" = true ]; then
+            if found=$(npm view "$name@$version" version 2> npm-view.err); then
+              echo "$name@$version is already on npm ($found): nothing to release"; release=false
+            elif ! grep -q E404 npm-view.err; then
+              cat npm-view.err; exit 1
+            fi
+          fi
+          if [ "$release" = true ] && ! npm view "$name" name > /dev/null 2> npm-view.err; then
+            if grep -q E404 npm-view.err; then
+              echo "::warning::$name isn't on npm yet: its first publish is by hand"; release=false
+            else
+              cat npm-view.err; exit 1
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - name: npm 11.21 (trusted publishing needs 11.5.1 or later)
+        if: steps.version.outputs.release == 'true'
+        run: npm install -g npm@11.21.0 && npm --version
+      - name: Checks
+        if: steps.version.outputs.release == 'true'
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+      - name: Pack
+        if: steps.version.outputs.release == 'true'
+        run: |
+          mkdir release
+          npm pack --pack-destination release
+          cd release
+          sha256sum -- *.tgz > SHA256SUMS
+          ls -l
+      - name: Publish it on npm
+        if: steps.version.outputs.release == 'true'
+        run: npm publish ./release/*.tgz --access public --provenance --loglevel verbose
+      - name: Wait until npm serves it
+        if: steps.version.outputs.release == 'true'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for i in $(seq 1 60); do
+            if [ "$(npm view "$NAME@$VERSION" version --prefer-online 2>/dev/null)" = "$VERSION" ]; then
+              echo "npm serves $NAME@$VERSION"; exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::npm accepted $NAME@$VERSION but has not served it after 30 minutes. Do not rerun publish (npm answers 409 for a staged version)."; exit 1
+      - name: GitHub release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" release/*.tgz release/SHA256SUMS --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
