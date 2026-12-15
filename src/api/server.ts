@@ -7,6 +7,7 @@ import { EdgeError } from "./errors.js";
 import { API_VERSION, type EdgeStatus, type RouteState } from "./types.js";
 
 const MAX_BODY = 1024 * 1024;
+const MAX_DRAIN = 64 * 1024 * 1024;
 
 export interface ApiOptions {
   registry: Registry;
@@ -21,9 +22,10 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new EdgeError("bad_request", { reason: "too_large" });
-    chunks.push(chunk as Buffer);
+    if (size <= MAX_BODY) chunks.push(chunk as Buffer);
+    else if (size > MAX_DRAIN) req.destroy();
   }
+  if (size > MAX_BODY) throw new EdgeError("bad_request", { reason: "too_large" });
   if (!chunks.length) return {};
   let body: unknown;
   try {

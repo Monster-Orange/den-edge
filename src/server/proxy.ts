@@ -63,13 +63,17 @@ export function applyProxy(input: ProxyInput): void {
 
   writeFileAtomic(path.join(stateDir, "dynamic", ROUTES_FILE), input.routes, { mode: 0o600 });
   const compose = path.join(stateDir, "compose.yml");
-  writeFileAtomic(compose, renderEdgeCompose(config, stateDir), { mode: 0o600 });
+  const applied = path.join(stateDir, "compose.applied.yml");
+  const rendered = renderEdgeCompose(config, stateDir);
+  writeFileAtomic(compose, rendered, { mode: 0o600 });
+  const unchanged = fs.existsSync(applied) && fs.readFileSync(applied, "utf-8") === rendered;
 
   const state = docker(["inspect", "--type", "container", "-f", "{{.State.Running}}", names.container]);
-  if (input.recreate || state.code !== 0 || state.out !== "true") {
+  if (input.recreate || !unchanged || state.code !== 0 || state.out !== "true") {
     if (docker(["network", "inspect", names.network]).code !== 0) must(["network", "create", names.network]);
     for (const dir of ["certs", "dynamic"]) fs.mkdirSync(path.join(stateDir, dir), { recursive: true });
     must(["compose", "-f", compose, "up", "-d", "--remove-orphans"]);
+    writeFileAtomic(applied, rendered, { mode: 0o600 });
   }
   for (const network of input.networks) {
     const joined = docker(["network", "connect", network, names.container]);

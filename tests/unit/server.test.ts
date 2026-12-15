@@ -125,6 +125,42 @@ describe("the server", () => {
     expect(routes().tls).toBeUndefined();
   });
 
+  it("signs with the CA folder it is sent, and refuses a folder with no CA, running no mkcert", async () => {
+    const { edge } = await start();
+    const ca = path.join(dir, "shared", "mkcert");
+    fs.mkdirSync(ca, { recursive: true });
+    const domains = [{ name: "acme.localhost", tls: { strategy: "mkcert" as const, ca } }];
+    const refused = await edge.register("d1", { ...den("one"), domains });
+    expect(refused).toMatchObject({ applied: false, problem: "cert_failed" });
+    expect(docker.caRoots).toEqual([]);
+    fs.writeFileSync(path.join(ca, "rootCA.pem"), "ca");
+    fs.writeFileSync(path.join(ca, "rootCA-key.pem"), "key");
+    const again = await edge.register("d1", { ...den("one"), domains }, refused.token);
+    expect(again.applied).toBe(true);
+    expect(docker.caRoots).toEqual([ca]);
+  });
+
+  it("starts the proxy again when the first https domain arrives after a plain start", async () => {
+    const { edge } = await start();
+    const ups = () => docker.calls.filter((c) => c.includes("compose") && c.includes("up")).length;
+    await edge.register("d1", { ...den("one"), domains: [{ name: "plain.localhost", tls: { strategy: "none" } }] });
+    const plain = ups();
+    await edge.register("d2", den("two"));
+    expect(ups()).toBe(plain + 1);
+    const compose = yaml.parse(fs.readFileSync(path.join(dir, "compose.yml"), "utf-8"));
+    expect(compose.services.edge.ports).toEqual(["80:80", "443:443"]);
+    await edge.register("d3", den("three"));
+    expect(ups()).toBe(plain + 1);
+  });
+
+  it("gives a Den's own extra routes no proof", async () => {
+    const { edge } = await start();
+    const one = await edge.register("d1", den("one"));
+    await edge.putRoutes("d1", "web", [{ host: "shop.acme.localhost", to: { port: 3000 } }], one.token);
+    expect(routerFor("one.acme.localhost").middlewares).toHaveLength(1);
+    expect(routerFor("shop.acme.localhost").middlewares).toBeUndefined();
+  });
+
   it("makes one certificate per domain, with deeper names spelled out, and makes it once", async () => {
     const { edge } = await start();
     await edge.register("d1", den("one"));

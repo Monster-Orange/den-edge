@@ -9,6 +9,7 @@ export interface FakeDocker {
   label: string | null;
   synced: string;
   mkcertFails: string[];
+  caRoots: (string | undefined)[];
 }
 
 export function fakeDocker(stateDir: () => string): FakeDocker {
@@ -21,9 +22,11 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
     label: null,
     synced: "",
     mkcertFails: [],
-    exec: (cmd, args) => {
+    caRoots: [],
+    exec: (cmd, args, opts) => {
       fake.calls.push([cmd, ...args]);
       if (cmd === "mkcert") {
+        fake.caRoots.push(opts?.env?.CAROOT);
         if (args.some((a) => fake.mkcertFails.includes(a))) return fail("no");
         const at = (flag: string) => args[args.indexOf(flag) + 1]!;
         if (args.includes("-cert-file")) {

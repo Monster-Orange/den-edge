@@ -90,6 +90,11 @@ describe("port leases", () => {
     expect(r.port).toBe(7800);
   });
 
+  it("skips the server's own ports when it picks one from the pool", async () => {
+    const reg = open({ pool: [7800, 7803], ports: { http: 7801, https: 7800 } });
+    expect((await reg.registerDen("d1", den("one"), {})).port).toBe(7802);
+  });
+
   it("frees the port and names of a released Den", async () => {
     const reg = open();
     const { token } = await reg.registerDen("d1", den("one"), {});

@@ -13,8 +13,7 @@ export interface Certificate {
   digest: string;
 }
 
-export const caRoot = (stateDir: string, ca?: string): string =>
-  ca ? path.dirname(ca) : path.join(stateDir, "ca");
+export const caRoot = (stateDir: string, ca?: string): string => ca ?? path.join(stateDir, "ca");
 
 export function certNamesFor(domain: Domain, hosts: string[]): string[] {
   const zones = [domain.name, ...domain.aliases];
@@ -70,7 +69,10 @@ export function ensureCertificate(
         fs.readFileSync(stamp, "utf-8") === want &&
         !expiring(certFile);
       if (!current) {
-        fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+        if (domain.tls.ca) {
+          for (const f of ["rootCA.pem", "rootCA-key.pem"])
+            if (!fs.existsSync(path.join(root, f))) throw failed;
+        } else fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const made = exec("mkcert", ["-cert-file", certFile, "-key-file", keyFile, ...names], {
           env: { CAROOT: root },
         });

@@ -164,7 +164,7 @@ describe("the local API", () => {
 
   it("refuses a body over 1 MiB", async () => {
     const edge = connectEdge({ socket });
-    await expect(edge.request("PUT", "/v1/dens/d1", { ...den, label: "x".repeat(1024 * 1024) })).rejects.toMatchObject({
+    await expect(edge.request("PUT", "/v1/dens/d1", { ...den, label: "x".repeat(16 * 1024 * 1024) })).rejects.toMatchObject({
       code: "bad_request",
       reason: "too_large",
     });
