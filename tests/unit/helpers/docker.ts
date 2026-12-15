@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { spawnSync } from "child_process";
 import type { Exec } from "../../../src/server/exec-type.js";
 
 export interface FakeDocker {
@@ -53,13 +54,12 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
       }
       if (args[0] === "compose") fake.running = args.includes("up");
       if (args[0] === "exec") {
-        fake.synced = fs.readFileSync(`${stateDir()}/dynamic/routes.yml`, "utf-8");
-        fake.files = Object.fromEntries(
-          fs
-            .readdirSync(`${stateDir()}/dynamic`)
-            .filter((f) => f.endsWith(".yml"))
-            .map((f) => [f, fs.readFileSync(`${stateDir()}/dynamic/${f}`, "utf-8")]),
-        );
+        const archive = opts?.input as Buffer;
+        const listed = spawnSync("tar", ["-tf", "-"], { input: archive }).stdout.toString().split("\n").filter(Boolean);
+        const read = (name: string): string =>
+          spawnSync("tar", ["-xOf", "-", name], { input: archive, maxBuffer: 64 * 1024 * 1024 }).stdout.toString();
+        fake.synced = read("routes.yml");
+        fake.files = Object.fromEntries(listed.filter((f) => f.endsWith(".yml")).map((f) => [f, read(f)]));
       }
       return ok();
     },
