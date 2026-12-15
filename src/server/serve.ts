@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 import { EdgeError } from "../api/errors.js";
 import { createApiServer, listenApi } from "../api/server.js";
@@ -10,6 +11,8 @@ import { ensureCertificate, type Certificate } from "./certs.js";
 import { renderDynamic } from "./dynamic.js";
 import type { Exec } from "./exec-type.js";
 import { acquireLock } from "./lock.js";
+import { FolderBusy, withFolderLock } from "./folder-lock.js";
+import { MARKER_FILE } from "../adopt/adopt.js";
 import { applyProxy } from "./proxy.js";
 import { readSettings, type Settings } from "./settings.js";
 import { readIncludes, syncRoutesDir, type IncludedFile, type Rejected } from "./sources.js";
@@ -132,7 +135,17 @@ export async function startServer(options: ServerOptions) {
           const fromFiles = await syncRoutesDir(registry, routesDir);
           const included = readIncludes(settings.include, registry);
           rejected = [...fromFiles, ...included.rejected];
-          applyAll(settings, registry, { ...options, exec }, recreate, included.files, included.keep);
+          const copy = (run: typeof exec): void => applyAll(settings, registry, { ...options, exec: run }, recreate, included.files, included.keep);
+          if (!fs.existsSync(path.join(options.stateDir, MARKER_FILE))) copy(exec);
+          else
+            await withFolderLock(options.stateDir, (touch) =>
+              copy((cmd, args, opts) => {
+                touch();
+                return exec(cmd, args, opts);
+              }),
+            ).catch((e: unknown) => {
+              throw e instanceof FolderBusy ? new EdgeError("internal", { reason: "edge_busy" }) : e;
+            });
           docker = true;
           problem = undefined;
           recreate = false;

@@ -191,7 +191,7 @@ describe("import", () => {
     const a = fresh();
     await adopt(input(a));
     const other = fresh();
-    fs.writeFileSync(path.join(other.folder, "claims", "shop.json"), JSON.stringify({ id: "den2", name: "zeta", root: "/srv/zeta", edgeMarker: 1 }));
+    fs.writeFileSync(path.join(other.folder, "claims", "shop.json"), JSON.stringify({ id: "den2", name: "zeta", root: other.denRoot, edgeMarker: 1 }));
     const before = snapshot(a.folder);
     expect(await codeOf(() => importEdge({ ...input(a), folder: other.folder }))).toBe("name_taken");
     expect(snapshot(a.folder)).toEqual(before);

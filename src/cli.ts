@@ -81,6 +81,7 @@ async function run([command, argument]: string[]): Promise<number> {
       const input = { ...where, folder: path.resolve(argument), exec: sh };
       const r = await (command === "adopt" ? adopt(input) : importEdge(input));
       console.log(`${command} ${r.container}: ${r.claims} claims`);
+      for (const d of r.dropped) console.log(`dropped ${d.stack}: its owner ${d.owner} is gone (${d.root})`);
     }
   } else if (command === "trust") {
     const root = caRoot(defaultStateDir());

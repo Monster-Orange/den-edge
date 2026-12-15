@@ -10,6 +10,8 @@ import type { EdgeConfig } from "../edge/types.js";
 import { openRegistry } from "../registry/registry.js";
 import type { Exec } from "../server/exec-type.js";
 import { acquireLock } from "../server/lock.js";
+import { FolderBusy, withFolderLock } from "../server/folder-lock.js";
+import { projectsOf, stackRuns, type Target } from "./running.js";
 import { writeFileAtomic } from "../shared/atomic-write.js";
 
 export type AdoptCode =
@@ -19,6 +21,7 @@ export type AdoptCode =
   | "bad_file"
   | "already_adopted"
   | "not_adopted"
+  | "edge_busy"
   | "name_taken"
   | "unsupported_setting"
   | "server_running";
@@ -70,6 +73,7 @@ interface Owner {
   id: string;
   networks?: string[];
   edgeMarker?: number;
+  root?: string;
 }
 
 interface StackSet {
@@ -133,10 +137,36 @@ async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
+async function inFolder<T>(folder: string, waitMs: number | undefined, work: (touch: () => void) => Promise<T>): Promise<T> {
+  try {
+    return await withFolderLock(folder, work, waitMs);
+  } catch (e) {
+    if (e instanceof FolderBusy) throw new AdoptError("edge_busy", [e.file]);
+    throw e;
+  }
+}
+
+const touching = (exec: Exec, touch: () => void): Exec => (cmd, args, opts) => {
+  touch();
+  return exec(cmd, args, opts);
+};
+
+const markerOf = (folder: string): string => path.join(folder, MARKER_FILE);
+
+function importedFolders(marker: unknown): string[] {
+  const list = isObject(marker) && Array.isArray(marker.imported) ? marker.imported : [];
+  return list.filter((f): f is string => typeof f === "string");
+}
+
 function owner(v: unknown, file: string): Owner {
   if (!isObject(v) || typeof v.id !== "string" || !v.id) return bad(file);
   const networks = Array.isArray(v.networks) ? v.networks.filter((n): n is string => typeof n === "string") : undefined;
-  return { id: v.id, ...(networks ? { networks } : {}), ...(v.edgeMarker === undefined ? {} : { edgeMarker: Number(v.edgeMarker) }) };
+  return {
+    id: v.id,
+    ...(networks ? { networks } : {}),
+    ...(v.edgeMarker === undefined ? {} : { edgeMarker: Number(v.edgeMarker) }),
+    ...(typeof v.root === "string" && v.root ? { root: v.root } : {}),
+  };
 }
 
 function containerName(folder: string): string {
@@ -217,19 +247,103 @@ function routesOf(text: string, file: string, own: Owner, ctx: StackContext): Ro
   return routes;
 }
 
-function readStacks(folder: string, ctx: StackContext): { sets: StackSet[]; owners: Owner[] } {
-  const owners: Owner[] = [];
+interface Found {
+  stack: string;
+  file: string;
+  text: string;
+  head?: Owner;
+}
+
+interface Stacks {
+  sets: StackSet[];
+  owners: Owner[];
+  dropped: Dropped[];
+  droppedNetworks: string[];
+}
+
+function gone(root: string): boolean {
+  try {
+    fs.statSync(root);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+}
+
+function targetsOf(text: string): Target[] | null {
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(text);
+  } catch {
+    return null;
+  }
+  const http = isObject(parsed) && isObject(parsed.http) ? parsed.http : {};
+  const targets: Target[] = [];
+  for (const service of Object.values(isObject(http.services) ? http.services : {})) {
+    const balancer = isObject(service) && isObject(service.loadBalancer) ? service.loadBalancer : {};
+    if (!Array.isArray(balancer.servers) || !balancer.servers.length) return null;
+    for (const server of balancer.servers as unknown[]) {
+      if (!isObject(server) || typeof server.url !== "string") return null;
+      let url: URL;
+      try {
+        url = new URL(server.url);
+      } catch {
+        return null;
+      }
+      const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+      targets.push(HOST_ONLY.has(url.hostname) ? { port } : { container: url.hostname });
+    }
+  }
+  return targets;
+}
+
+async function deadStacks(claims: Map<string, Owner>, files: Found[], exec: Exec): Promise<Map<string, Dropped>> {
+  const roots = new Map<string, Set<string>>();
+  const unknown = new Set<string>();
+  const owned = [
+    ...[...claims].map(([stack, own]) => ({ stack, own })),
+    ...files.flatMap((f) => (f.head ? [{ stack: f.stack, own: f.head }] : [])),
+  ];
+  for (const { own } of owned) {
+    if (own.root) roots.set(own.id, (roots.get(own.id) ?? new Set()).add(own.root));
+    else unknown.add(own.id);
+  }
+  const away = [...roots].filter(([id, all]) => !unknown.has(id) && [...all].every(gone)).map(([id]) => id);
+  const dead = new Map<string, Dropped>();
+  if (!away.length) return dead;
+  const projects = projectsOf(exec);
+  for (const id of away) {
+    const stacks = new Set(owned.filter((o) => o.own.id === id).map((o) => o.stack));
+    const found: Dropped[] = [];
+    let running = false;
+    for (const stack of stacks) {
+      const targets = files.filter((f) => f.stack === stack).map((f) => targetsOf(f.text));
+      running = targets.includes(null) || (await stackRuns(exec, projects, stack, targets.flatMap((x) => x ?? [])));
+      if (running) break;
+      found.push({ stack, owner: id, root: [...roots.get(id)!].sort()[0]! });
+    }
+    if (!running) for (const d of found) dead.set(d.stack, d);
+  }
+  return dead;
+}
+
+function networksOfGone(files: Found[], dead: Map<string, Dropped>, ctx: StackContext): string[] {
+  const named = [...dead.keys()].flatMap((stack) => ctx.edgeNetworks.filter((n) => n.startsWith(`${stack}-`)));
+  const headed = files.filter((f) => dead.has(f.stack)).flatMap((f) => f.head?.networks ?? []);
+  return [...named, ...headed];
+}
+
+async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
   const claimed = new Map<string, Owner>();
   const claimsDir = path.join(folder, "claims");
   for (const name of fs.existsSync(claimsDir) ? fs.readdirSync(claimsDir).sort() : []) {
     if (!name.endsWith(".json")) continue;
     const file = path.join(claimsDir, name);
-    const found = owner(readJson(file), file);
-    claimed.set(name.slice(0, -".json".length), found);
-    owners.push(found);
+    claimed.set(name.slice(0, -".json".length), owner(readJson(file), file));
   }
   const dynamic = path.join(folder, "dynamic");
-  const sets: StackSet[] = [];
+  const files: Found[] = [];
   for (const name of fs.existsSync(dynamic) ? fs.readdirSync(dynamic).sort() : []) {
     const match = /^stack-(.+)\.ya?ml$/.exec(name);
     if (!match) continue;
@@ -243,13 +357,24 @@ function readStacks(folder: string, ctx: StackContext): { sets: StackSet[]; owne
         if (e instanceof AdoptError) throw e;
         return bad(file);
       }
-      owners.push(head);
     }
-    const stack = match[1]!;
+    files.push({ stack: match[1]!, file, text, ...(head ? { head } : {}) });
+  }
+  const dead = await deadStacks(claimed, files, ctx.exec);
+  const owners = [...claimed].filter(([stack]) => !dead.has(stack)).map(([, own]) => own);
+  const sets: StackSet[] = [];
+  for (const { stack, file, text, head } of files) {
+    if (dead.has(stack)) continue;
+    if (head) owners.push(head);
     const own = head ?? claimed.get(stack) ?? bad(file);
     sets.push({ owner: own.id, set: stack, routes: routesOf(text, file, own, ctx) });
   }
-  return { sets, owners };
+  return {
+    sets,
+    owners,
+    dropped: [...dead.values()].sort((a, b) => a.stack.localeCompare(b.stack)),
+    droppedNetworks: networksOfGone(files, dead, ctx),
+  };
 }
 
 function assertDensKnowMarker(owners: Owner[]): void {
@@ -496,52 +621,66 @@ function restore(folder: string, settingsFile: string, kept: Kept): void {
 }
 
 export async function adopt(input: AdoptInput): Promise<AdoptResult> {
-  const { folder, stateDir, settingsFile, exec } = input;
+  const { folder, stateDir, settingsFile } = input;
   const container = containerName(folder);
-  return locked(stateDir, async () => {
-    if (fs.existsSync(path.join(folder, MARKER_FILE))) throw new AdoptError("already_adopted", [folder]);
-    const existing = pointerRoot(stateDir);
-    if (existing) throw new AdoptError("already_adopted", [existing]);
-    const running = inspectEdge(exec, container, folder);
-    const { sets, owners } = readStacks(folder, { exec, edgeNetworks: running.spec.networks });
-    assertDensKnowMarker(owners);
-    const stackNetworks = new Set(sets.flatMap((s) => s.routes.flatMap((r) => ("network" in r.to ? [r.to.network] : []))));
-    stackNetworks.delete(container);
-    const derived = derive(running, container, folder, stackNetworks);
+  return locked(stateDir, () =>
+    inFolder(folder, input.lockWaitMs, async (touch) => {
+      const exec = touching(input.exec, touch);
+      if (fs.existsSync(markerOf(folder))) throw new AdoptError("already_adopted", [folder]);
+      const existing = pointerRoot(stateDir);
+      if (existing) throw new AdoptError("already_adopted", [existing]);
+      const running = inspectEdge(exec, container, folder);
+      const { sets, owners, dropped, droppedNetworks } = await readStacks(folder, { exec, edgeNetworks: running.spec.networks });
+      assertDensKnowMarker(owners);
+      const stackNetworks = new Set([
+        ...sets.flatMap((s) => s.routes.flatMap((r) => ("network" in r.to ? [r.to.network] : []))),
+        ...droppedNetworks,
+      ]);
+      stackNetworks.delete(container);
+      const derived = derive(running, container, folder, stackNetworks);
 
-    const kept = backUp(folder, settingsFile);
-    let pointer = false;
-    try {
-      await importAll(folder, sets);
-      fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-      writeFileAtomic(settingsFile, derived.text, { mode: 0o600 });
-      writeFileAtomic(
-        path.join(folder, MARKER_FILE),
-        JSON.stringify({ api: 1, container, org: derived.org, settingsFile, kept }, null, 2),
-      );
-      fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-      writeFileAtomic(pointerFile(stateDir), JSON.stringify({ root: folder }), { mode: 0o600 });
-      pointer = true;
-    } catch (e) {
-      restore(folder, settingsFile, kept);
-      fs.rmSync(path.join(folder, MARKER_FILE), { force: true });
-      if (pointer) fs.rmSync(pointerFile(stateDir), { force: true });
-      throw e;
-    }
-    return { container, claims: count(sets), dropped: [] };
+      const kept = backUp(folder, settingsFile);
+      let pointer = false;
+      try {
+        await importAll(folder, sets);
+        fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+        writeFileAtomic(settingsFile, derived.text, { mode: 0o600 });
+        writeFileAtomic(markerOf(folder), JSON.stringify({ api: 1, container, org: derived.org, settingsFile, kept }, null, 2));
+        fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+        writeFileAtomic(pointerFile(stateDir), JSON.stringify({ root: folder }), { mode: 0o600 });
+        pointer = true;
+      } catch (e) {
+        restore(folder, settingsFile, kept);
+        fs.rmSync(markerOf(folder), { force: true });
+        if (pointer) fs.rmSync(pointerFile(stateDir), { force: true });
+        throw e;
+      }
+      return { container, claims: count(sets), dropped };
+    }),
+  );
+}
+
+async function unmark(folder: string, root: string, waitMs: number | undefined): Promise<void> {
+  if (!fs.existsSync(markerOf(folder))) return;
+  await inFolder(folder, waitMs, async () => {
+    const mark = readJson(markerOf(folder));
+    if (isObject(mark) && mark.importedInto === root) fs.rmSync(markerOf(folder), { force: true });
   });
 }
 
 export async function undoAdopt(input: Pick<AdoptInput, "stateDir" | "settingsFile" | "lockWaitMs">): Promise<void> {
   const root = pointerRoot(input.stateDir);
-  const marker = root ? readJson(path.join(root, MARKER_FILE)) : undefined;
+  const marker = root ? readJson(markerOf(root)) : undefined;
   if (!root || !isObject(marker) || !isObject(marker.kept)) throw new AdoptError("not_adopted", [input.stateDir]);
   const kept = marker.kept as unknown as Kept;
-  await locked(root, async () => {
-    restore(root, input.settingsFile, kept);
-    fs.rmSync(path.join(root, MARKER_FILE), { force: true });
-    fs.rmSync(pointerFile(input.stateDir), { force: true });
-  });
+  await locked(root, () =>
+    inFolder(root, input.lockWaitMs, async () => {
+      restore(root, input.settingsFile, kept);
+      for (const folder of importedFolders(marker)) await unmark(folder, root, input.lockWaitMs);
+      fs.rmSync(markerOf(root), { force: true });
+      fs.rmSync(pointerFile(input.stateDir), { force: true });
+    }),
+  );
 }
 
 export async function importEdge(input: AdoptInput): Promise<AdoptResult> {
@@ -549,10 +688,29 @@ export async function importEdge(input: AdoptInput): Promise<AdoptResult> {
   const root = pointerRoot(stateDir);
   if (!root) throw new AdoptError("not_adopted", [stateDir]);
   const container = containerName(folder);
-  return locked(root, async () => {
-    const { sets, owners } = readStacks(folder, { exec: input.exec, edgeNetworks: [] });
-    assertDensKnowMarker(owners);
-    await importAll(root, sets);
-    return { container, claims: count(sets), dropped: [] };
-  });
+  if (fs.existsSync(markerOf(folder))) throw new AdoptError("already_adopted", [folder]);
+  return locked(root, () =>
+    inFolder(root, input.lockWaitMs, () =>
+      inFolder(folder, input.lockWaitMs, async (touch) => {
+        if (fs.existsSync(markerOf(folder))) throw new AdoptError("already_adopted", [folder]);
+        const exec = touching(input.exec, touch);
+        const { sets, owners, dropped } = await readStacks(folder, { exec, edgeNetworks: [] });
+        assertDensKnowMarker(owners);
+        const main = readJson(markerOf(root));
+        if (!isObject(main)) throw new AdoptError("not_adopted", [markerOf(root)]);
+        const before = JSON.stringify(main, null, 2);
+        const imported = [...new Set([...importedFolders(main), folder])];
+        try {
+          writeFileAtomic(markerOf(root), JSON.stringify({ ...main, imported }, null, 2));
+          writeFileAtomic(markerOf(folder), JSON.stringify({ api: 1, importedInto: root }));
+          await importAll(root, sets);
+        } catch (e) {
+          fs.rmSync(markerOf(folder), { force: true });
+          writeFileAtomic(markerOf(root), before);
+          throw e;
+        }
+        return { container, claims: count(sets), dropped };
+      }),
+    ),
+  );
 }
