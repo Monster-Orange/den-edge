@@ -146,8 +146,8 @@ const OWN_NAME = /^(den-|route-|proof-|to-https$)/;
 export function readIncludes(
   folders: string[],
   registry: Registry,
-): { files: IncludedFile[]; rejected: Rejected[]; incomplete: boolean } {
-  let incomplete = false;
+): { files: IncludedFile[]; rejected: Rejected[]; keep: string[] } {
+  const keep: string[] = [];
   const files: IncludedFile[] = [];
   const rejected: Rejected[] = [];
   const claims = registry.claims();
@@ -157,7 +157,7 @@ export function readIncludes(
     const listed = filesIn(folder);
     if (listed === null) {
       rejected.push({ source: path.basename(folder), code: "unreadable" });
-      incomplete = true;
+      keep.push(`${INCLUDE_PREFIX}${tag}-`);
       continue;
     }
     for (const file of listed) {
@@ -166,6 +166,12 @@ export function readIncludes(
       let doc: unknown;
       try {
         text = fs.readFileSync(path.join(folder, file), "utf-8");
+      } catch {
+        rejected.push({ source, code: "unreadable" });
+        keep.push(`${INCLUDE_PREFIX}${tag}-${file}`);
+        continue;
+      }
+      try {
         doc = yaml.parse(text);
       } catch {
         rejected.push({ source, code: "unparsable" });
@@ -190,5 +196,5 @@ export function readIncludes(
       }
     }
   }
-  return { files, rejected, incomplete };
+  return { files, rejected, keep };
 }
