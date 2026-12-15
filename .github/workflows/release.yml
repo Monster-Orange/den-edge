@@ -19,6 +19,7 @@ jobs:
   release:
     runs-on: ubuntu-latest # trusted publishing takes GitHub-hosted runners only
     timeout-minutes: 60 # npm can take ~20 min to serve an accepted (202) upload
+    environment: release # allows only main; npm's trusted publisher names it too
     permissions:
       contents: write # the tag and the GitHub release
       id-token: write # the OIDC token npm trusts, instead of any npm token
