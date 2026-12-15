@@ -18,7 +18,6 @@ const COPY = [
   'tar -x -C "$in"',
   `[ -f "$in/${ROUTES_FILE}" ]`,
   `for f in "$in"/*.yml; do b=$(basename "$f"); cp "$f" ${EDGE_LIVE_DIR}/"$b".tmp; mv ${EDGE_LIVE_DIR}/"$b".tmp ${EDGE_LIVE_DIR}/"$b"; done`,
-  `rm -f ${EDGE_LIVE_DIR}/000-den.yml ${EDGE_LIVE_DIR}/edge.yml ${EDGE_LIVE_DIR}/stack-*.yml`,
   `for f in ${EDGE_LIVE_DIR}/${INCLUDE_PREFIX}*.yml; do [ -e "$f" ] || continue; [ -e "$in/$(basename "$f")" ] || rm -f "$f"; done`,
 ].join("\n");
 

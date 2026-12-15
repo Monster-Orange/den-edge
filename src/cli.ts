@@ -4,7 +4,7 @@ import { createRequire } from "module";
 import * as os from "os";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import { adopt, adoptedOrg, importEdge, undoAdopt } from "./adopt/adopt.js";
+import { adopt, importEdge, undoAdopt } from "./adopt/adopt.js";
 import { adminToken, baseStateDir, defaultStateDir, edgeSocket } from "./api/state.js";
 import { connectEdge } from "./client/client.js";
 import { sh } from "./edge/exec.js";
@@ -50,7 +50,6 @@ async function serve(): Promise<void> {
     stateDir: defaultStateDir(),
     settingsFile: defaultSettingsFile(),
     version,
-    name: adoptedOrg(baseStateDir()),
     reconcileMs: 30_000,
     onShutdown: () => stop(),
   });

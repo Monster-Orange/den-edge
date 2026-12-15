@@ -28,15 +28,6 @@ export interface UpResult {
 
 const stateDirOf = (deps: ServiceDeps): string => path.join(deps.home, ".local", "share", "den-edge");
 
-function proxyDirOf(deps: ServiceDeps): string {
-  try {
-    const pointer = JSON.parse(fs.readFileSync(path.join(stateDirOf(deps), "adopted.json"), "utf-8")) as { root?: unknown };
-    return typeof pointer.root === "string" && path.isAbsolute(pointer.root) ? pointer.root : stateDirOf(deps);
-  } catch {
-    return stateDirOf(deps);
-  }
-}
-
 const unitFile = (deps: ServiceDeps): string =>
   deps.platform === "darwin"
     ? path.join(deps.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
@@ -110,5 +101,5 @@ export async function down(deps: ServiceDeps): Promise<void> {
   unload(deps);
   if ((await deps.running()) !== null) await deps.shutdown();
   fs.rmSync(unitFile(deps), { force: true });
-  proxyDown(proxyDirOf(deps), deps.exec);
+  proxyDown(stateDirOf(deps), deps.exec);
 }
