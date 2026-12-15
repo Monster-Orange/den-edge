@@ -102,13 +102,12 @@ function pointerRoot(stateDir: string): string | undefined {
 }
 
 export function adoptedOrg(stateDir: string): string | undefined {
-  try {
-    const root = pointerRoot(stateDir);
-    const marker = root ? readJson(path.join(root, MARKER_FILE)) : undefined;
-    return isObject(marker) && typeof marker.org === "string" ? marker.org : undefined;
-  } catch {
-    return undefined;
-  }
+  const root = pointerRoot(stateDir);
+  if (!root) return undefined;
+  const file = path.join(root, MARKER_FILE);
+  const marker = readJson(file);
+  if (!isObject(marker) || typeof marker.org !== "string") throw new AdoptError("not_adopted", [file]);
+  return marker.org;
 }
 
 async function locked<T>(dir: string, work: () => Promise<T>): Promise<T> {
@@ -329,8 +328,8 @@ function bound(value: string | undefined): { port: number; addresses: string[] }
   return { port: Number([...ports][0]), addresses: entries.map((e) => e![1]!) };
 }
 
-function derive(running: RunningEdge, container: string, folder: string): Derived {
-  const { spec } = running;
+function derive(running: RunningEdge, container: string, folder: string, stackNetworks: ReadonlySet<string>): Derived {
+  const spec = { ...running.spec, networks: running.spec.networks.filter((n) => !stackNetworks.has(n)) };
   const org = container.slice(0, -EDGE_SUFFIX.length);
   if (EDGE_ACCESS_DIR in spec.mounts || spec.command.some((f) => /^--accesslog(=|\.filepath=)/i.test(f)))
     throw new AdoptError("unsupported_setting", ["access_log"]);
@@ -448,6 +447,25 @@ function backUp(folder: string, settingsFile: string): Kept {
   return kept;
 }
 
+function copyInto(from: string, to: string): void {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyInto(source, target);
+    else fs.copyFileSync(source, target);
+  }
+}
+
+function prune(dir: string, original: string): void {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const target = path.join(dir, entry.name);
+    const counterpart = path.join(original, entry.name);
+    if (!fs.existsSync(counterpart)) fs.rmSync(target, { recursive: true, force: true });
+    else if (entry.isDirectory()) prune(target, counterpart);
+  }
+}
+
 function restore(folder: string, settingsFile: string, kept: Kept): void {
   const backup = path.join(folder, BACKUP_DIR);
   const at = (...p: string[]): string => path.join(folder, ...p);
@@ -460,8 +478,10 @@ function restore(folder: string, settingsFile: string, kept: Kept): void {
   back("compose.applied.yml", at("compose.applied.yml"), kept.applied);
   back("routes.yml", at("dynamic", "routes.yml"), kept.routes);
   if (fs.existsSync(path.join(backup, "compose.yml"))) fs.copyFileSync(path.join(backup, "compose.yml"), at("compose.yml"));
-  fs.rmSync(at("certs"), { recursive: true, force: true });
-  if (kept.certs) fs.cpSync(path.join(backup, "certs"), at("certs"), { recursive: true });
+  if (kept.certs) {
+    copyInto(path.join(backup, "certs"), at("certs"));
+    prune(at("certs"), path.join(backup, "certs"));
+  } else fs.rmSync(at("certs"), { recursive: true, force: true });
   if (!kept.token) fs.rmSync(at("admin-token"), { force: true });
   fs.rmSync(at("api.sock"), { force: true });
   fs.rmSync(backup, { recursive: true, force: true });
@@ -477,7 +497,8 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
     const running = inspectEdge(exec, container, folder);
     const { sets, owners } = readStacks(folder, { exec, edgeNetworks: running.spec.networks });
     assertDensKnowMarker(owners);
-    const derived = derive(running, container, folder);
+    const stackNetworks = new Set(sets.flatMap((s) => s.routes.flatMap((r) => ("network" in r.to ? [r.to.network] : []))));
+    const derived = derive(running, container, folder, stackNetworks);
 
     const kept = backUp(folder, settingsFile);
     let pointer = false;
