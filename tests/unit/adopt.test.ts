@@ -411,11 +411,13 @@ describe("the certificates folder", () => {
 
   it("is the same folder after undo, with its old files back", async () => {
     const m = fresh();
+    const held = fs.opendirSync(certs(m));
     const inode = fs.statSync(certs(m)).ino;
     await adopt(input(m));
     fs.writeFileSync(path.join(certs(m), "edge.pem"), "changed by the server");
     fs.writeFileSync(path.join(certs(m), "new.pem"), "made by the server");
     await undoAdopt({ stateDir: m.stateDir, settingsFile: m.settingsFile });
+    held.closeSync();
     expect(fs.statSync(certs(m)).ino).toBe(inode);
     expect(fs.readFileSync(path.join(certs(m), "edge.pem"), "utf-8")).toBe("cert");
     expect(fs.existsSync(path.join(certs(m), "new.pem"))).toBe(false);
@@ -431,9 +433,11 @@ describe("the certificates folder", () => {
       domains: {},
     };
     fs.writeFileSync(path.join(m.folder, "registry.json"), JSON.stringify(taken));
+    const held = fs.opendirSync(certs(m));
     const inode = fs.statSync(certs(m)).ino;
     const before = snapshot(m.root);
     expect(await codeOf(() => adopt(input(m)))).toBe("name_taken");
+    held.closeSync();
     expect(fs.statSync(certs(m)).ino).toBe(inode);
     expect(snapshot(m.root)).toEqual(before);
   });
