@@ -1,0 +1,30 @@
+name: real-docker
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  real-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y mkcert
+      - run: npm ci
+      - run: npm run build
+      - name: up, register, request over HTTPS, restart, down, against real Docker
+        env:
+          CHECK_OUT: ${{ runner.temp }}/real-docker.log
+        run: node scripts/real-docker-check.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-docker-log
+          path: ${{ runner.temp }}/real-docker.log
+          if-no-files-found: warn
