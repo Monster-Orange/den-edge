@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import * as fs from "fs";
 import * as path from "path";
-import { adopt, AdoptError, importEdge, undoAdopt } from "../../src/adopt/adopt.js";
+import { adopt, adoptedOrg, AdoptError, importEdge, undoAdopt } from "../../src/adopt/adopt.js";
 import { openRegistry } from "../../src/registry/registry.js";
 import { baseStateDir, defaultStateDir } from "../../src/api/state.js";
+import { acquireLock } from "../../src/server/lock.js";
+import { startServer } from "../../src/server/serve.js";
 import { readSettings } from "../../src/server/settings.js";
-import { machine, mutating, snapshot, stackFile, type Machine } from "./helpers/adopt-fixture.js";
+import { down, type ServiceDeps } from "../../src/service/manage.js";
+import { machine, mutating, snapshot, stackFile, type FixtureOptions, type Machine } from "./helpers/adopt-fixture.js";
+import { fakeDocker } from "./helpers/docker.js";
 
 const made: Machine[] = [];
-const fresh = (over: { marker?: boolean; accessLog?: boolean } = {}): Machine => {
+const fresh = (over: FixtureOptions = {}): Machine => {
   const m = machine(over);
   made.push(m);
   return m;
@@ -191,5 +195,213 @@ describe("import", () => {
     const before = snapshot(a.folder);
     expect(await codeOf(() => importEdge({ ...input(a), folder: other.folder }))).toBe("name_taken");
     expect(snapshot(a.folder)).toEqual(before);
+  });
+});
+
+const detailOf = async (run: () => unknown): Promise<string[]> => {
+  try {
+    await run();
+  } catch (e) {
+    return e instanceof AdoptError ? e.detail : [`other: ${String(e)}`];
+  }
+  return [];
+};
+
+describe("the adopted container", () => {
+  it("is the one the server starts and the one down stops", async () => {
+    const m = fresh();
+    await adopt(input(m));
+    expect(adoptedOrg(m.stateDir)).toBe("acme");
+    const docker = fakeDocker(() => m.folder);
+    const server = await startServer({
+      stateDir: m.folder,
+      settingsFile: m.settingsFile,
+      version: "1.0.0",
+      name: adoptedOrg(m.stateDir),
+      exec: docker.exec,
+      inUse: async () => false,
+    });
+    await server.close();
+    expect(fs.readFileSync(path.join(m.folder, "compose.yml"), "utf-8")).toContain("container_name: acme-edge");
+    expect(docker.calls.flat()).not.toContain("den-edge");
+  });
+
+  it("is brought down through the adopted folder's compose file", async () => {
+    const m = fresh();
+    const base = path.join(m.root, ".local", "share", "den-edge");
+    await adopt({ ...input(m), stateDir: base });
+    const calls: string[][] = [];
+    const deps: ServiceDeps = {
+      platform: "linux",
+      home: m.root,
+      uid: 1,
+      node: "node",
+      path: "",
+      packageDir: "",
+      yamlDir: "",
+      version: "1.0.0",
+      exec: (cmd, args) => {
+        calls.push([cmd, ...args]);
+        return { code: 0, out: "", err: "" };
+      },
+      running: async () => null,
+      shutdown: async () => {},
+    };
+    await down(deps);
+    const stopped = calls.find((c) => c.includes("down") && c.includes("compose"));
+    expect(stopped).toContain(path.join(m.folder, "compose.yml"));
+  });
+});
+
+describe("a running server", () => {
+  it("makes import refuse, and changes nothing", async () => {
+    const a = fresh();
+    await adopt(input(a));
+    const other = fresh();
+    fs.renameSync(path.join(other.folder, "claims", "shop.json"), path.join(other.folder, "claims", "blog.json"));
+    fs.writeFileSync(path.join(other.folder, "dynamic", "stack-blog.yml"), stackFile("blog", "blog-web-1"));
+    fs.rmSync(path.join(other.folder, "dynamic", "stack-shop.yml"));
+    const release = acquireLock(a.folder, "1.0.0");
+    try {
+      const before = snapshot(a.folder);
+      expect(await codeOf(() => importEdge({ ...input(a), folder: other.folder }))).toBe("server_running");
+      expect(snapshot(a.folder)).toEqual(before);
+    } finally {
+      release();
+    }
+  });
+
+  it("makes adopt refuse, and changes nothing", async () => {
+    const m = fresh();
+    const release = acquireLock(m.stateDir, "1.0.0");
+    try {
+      const before = snapshot(m.folder);
+      expect(await codeOf(() => adopt(input(m)))).toBe("server_running");
+      expect(snapshot(m.folder)).toEqual(before);
+    } finally {
+      release();
+    }
+  });
+
+  it("makes undo refuse", async () => {
+    const m = fresh();
+    await adopt(input(m));
+    const release = acquireLock(m.folder, "1.0.0");
+    try {
+      expect(await codeOf(() => undoAdopt({ stateDir: m.stateDir, settingsFile: m.settingsFile }))).toBe("server_running");
+    } finally {
+      release();
+    }
+  });
+});
+
+describe("settings the old edge had", () => {
+  it("copies mounts, arguments, the PROXY protocol and the idle limit", async () => {
+    const m = fresh({ extraMount: true, extraArg: true, proxyIps: ["10.0.0.0/8"], idleSeconds: 5 });
+    await adopt(input(m));
+    const settings = readSettings(m.settingsFile);
+    expect(settings.mounts).toEqual({ "/srv/data": "/data" });
+    expect(settings.args).toEqual(["--log.format=json"]);
+    expect(settings.proxyProtocolTrustedIps).toEqual(["10.0.0.0/8"]);
+    expect(settings.upstreamIdleSeconds).toBe(5);
+  });
+
+  it("stops on the Docker provider and names it, changing nothing", async () => {
+    const m = fresh({ dockerLabels: true });
+    const before = snapshot(m.root);
+    expect(await detailOf(() => adopt(input(m)))).toEqual(["docker_labels"]);
+    expect(snapshot(m.root)).toEqual(before);
+  });
+
+  it("stops on a volume mount it cannot hold", async () => {
+    const m = fresh({ volumeMount: true });
+    const before = snapshot(m.root);
+    expect(await detailOf(() => adopt(input(m)))).toEqual(["mount /vol"]);
+    expect(snapshot(m.root)).toEqual(before);
+  });
+});
+
+describe("undo after the server has run", () => {
+  it("puts back the compose file, the certificates and the other files the server wrote", async () => {
+    const m = fresh();
+    const before = snapshot(m.root);
+    await adopt(input(m));
+    const docker = fakeDocker(() => m.folder);
+    const server = await startServer({
+      stateDir: m.folder,
+      settingsFile: m.settingsFile,
+      version: "1.0.0",
+      name: adoptedOrg(m.stateDir),
+      exec: docker.exec,
+      inUse: async () => false,
+    });
+    await server.close();
+    expect(snapshot(m.folder)["compose.yml"]).not.toBe(before[path.relative(m.root, path.join(m.folder, "compose.yml"))]);
+    await undoAdopt({ stateDir: m.stateDir, settingsFile: m.settingsFile });
+    expect(snapshot(m.root)).toEqual(before);
+  });
+});
+
+describe("a second folder", () => {
+  it("is refused while one is adopted, and the first can still be undone", async () => {
+    const a = fresh();
+    await adopt(input(a));
+    const b = fresh();
+    const before = snapshot(b.root);
+    expect(await codeOf(() => adopt({ ...input(b), stateDir: a.stateDir, settingsFile: a.settingsFile }))).toBe("already_adopted");
+    expect(snapshot(b.root)).toEqual(before);
+    await undoAdopt({ stateDir: a.stateDir, settingsFile: a.settingsFile });
+    expect(fs.existsSync(path.join(a.folder, "den-edge-adopted.json"))).toBe(false);
+  });
+});
+
+describe("a stack on two networks", () => {
+  it("gets the network its container is on", async () => {
+    const m = fresh({ headerNetworks: ["shop_a", "shop_b"], containerNetworks: ["shop_b", "acme-edge"] });
+    m.networks["shop-web-1"] = ["shop_b"];
+    await adopt(input(m));
+    const registry = openRegistry({ stateDir: m.folder, inUse: async () => false });
+    expect(registry.routes()).toEqual([
+      { host: "web.shop.acme.localhost", owner: "den1", set: "shop", to: { container: "shop-web-1", port: 8080, network: "shop_b" } },
+    ]);
+  });
+
+  it("is refused when the container's network cannot be found", async () => {
+    const m = fresh({ headerNetworks: ["shop_a", "shop_b"] });
+    m.networks["shop-web-1"] = ["unrelated"];
+    const before = snapshot(m.root);
+    expect(await codeOf(() => adopt(input(m)))).toBe("bad_file");
+    expect(snapshot(m.root)).toEqual(before);
+  });
+});
+
+describe("a container of the same name from another folder", () => {
+  it("is not read", async () => {
+    const m = fresh({ label: "/somewhere/else" });
+    const before = snapshot(m.root);
+    expect(await codeOf(() => adopt(input(m)))).toBe("not_an_edge_folder");
+    expect(snapshot(m.root)).toEqual(before);
+  });
+});
+
+describe("route files the importer does not understand", () => {
+  it.each([
+    ["a condition beside Host", "Host(`web.shop.acme.localhost`) && PathPrefix(`/x`)"],
+    ["a rule that is not a host", "PathPrefix(`/x`)"],
+  ])("refuses %s", async (_name, rule) => {
+    const m = fresh();
+    fs.writeFileSync(path.join(m.folder, "dynamic", "stack-shop.yml"), stackFile("shop", "shop-web-1", rule));
+    const before = snapshot(m.root);
+    expect(await codeOf(() => adopt(input(m)))).toBe("bad_file");
+    expect(snapshot(m.root)).toEqual(before);
+  });
+
+  it("refuses an https upstream and a second server", async () => {
+    const m = fresh();
+    const file = path.join(m.folder, "dynamic", "stack-shop.yml");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("http://shop-web-1:8080", "https://shop-web-1:8080"));
+    expect(await codeOf(() => adopt(input(m)))).toBe("bad_file");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("https://shop-web-1:8080", "http://shop-web-1:8080\n          - url: http://shop-web-2:8080"));
+    expect(await codeOf(() => adopt(input(m)))).toBe("bad_file");
   });
 });

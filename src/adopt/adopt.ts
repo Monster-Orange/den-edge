@@ -17,7 +17,8 @@ export type AdoptCode =
   | "already_adopted"
   | "not_adopted"
   | "name_taken"
-  | "unsupported_setting";
+  | "unsupported_setting"
+  | "server_running";
 
 export class AdoptError extends Error {
   constructor(
@@ -286,4 +287,8 @@ export async function importEdge(input: AdoptInput): Promise<AdoptResult> {
   assertDensKnowMarker(owners);
   await importAll(root, sets);
   return { container, claims: sets.reduce((n, s) => n + s.routes.length, 0) };
+}
+
+export function adoptedOrg(_stateDir: string): string | undefined {
+  return undefined;
 }
