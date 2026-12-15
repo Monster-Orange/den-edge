@@ -36,7 +36,7 @@ const fail = (message) => {
   throw new Error(message);
 };
 
-const get = async (host) => {
+const get = async (host, expected) => {
   const ca = path.join(stateDir, "ca", "rootCA.pem");
   let last = "";
   for (let i = 0; i < 30; i++) {
@@ -51,13 +51,15 @@ const get = async (host) => {
         `${host}:${HTTPS}:127.0.0.1`,
         `https://${host}:${HTTPS}/`,
       ]);
-      return stdout;
+      if (stdout === expected) return stdout;
+      last = `answered ${JSON.stringify(stdout.slice(0, 80))}`;
+      await sleep(1000);
     } catch (e) {
       last = String(e.stderr || e.message);
       await sleep(1000);
     }
   }
-  return fail(`no answer over https from ${host} after 30 tries: ${last}`);
+  return fail(`no expected answer over https from ${host} after 30 tries: ${last}`);
 };
 
 const serve = async (port, text) => {
@@ -80,9 +82,8 @@ try {
 
   services.push(await serve(first.port, "hello from the test service"));
 
-  const body = await get("check.acme.localhost");
+  const body = await get("check.acme.localhost", "hello from the test service");
   log(`step: https request -> ${body}`);
-  if (body !== "hello from the test service") fail("the request did not reach the test service");
 
   const ports = docker("port", `${NAME}-edge`).out;
   if (!ports.includes(String(HTTP)) || !ports.includes(String(HTTPS))) fail("the proxy does not publish the check ports");
@@ -95,15 +96,14 @@ try {
   log(`step: restart -> port ${second.port}, applied ${second.applied}`);
   if (!second.applied) fail(`the restarted server did not apply: ${second.problem}`);
   if (second.port !== first.port) fail(`the port changed after a restart: ${first.port} -> ${second.port}`);
-  if ((await get("check.acme.localhost")) !== "hello from the test service") fail("no answer after the restart");
+  await get("check.acme.localhost", "hello from the test service");
   log("step: same port and still served after a restart");
 
   const other = await edge.register("check2", denOf("check2"));
   log(`step: a second name after the restart -> port ${other.port}, applied ${other.applied}`);
   if (!other.applied) fail(`the second name was not applied: ${other.problem}`);
   services.push(await serve(other.port, "hello from the second service"));
-  if ((await get("check2.acme.localhost")) !== "hello from the second service")
-    fail("the second name set up after the restart is not served");
+  await get("check2.acme.localhost", "hello from the second service");
   log("step: a name added by the restarted server is served");
 
   docker("logs", "--tail", "50", `${NAME}-edge`);
