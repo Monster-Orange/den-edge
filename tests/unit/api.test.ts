@@ -9,6 +9,31 @@ import { connectEdge } from "../../src/client/client.js";
 import { openRegistry } from "../../src/registry/registry.js";
 import { EdgeError } from "../../src/api/errors.js";
 
+/* eslint-disable */
+// TEMPORARY: find which socket raises write EPIPE on CI. Removed in the next commit.
+const emitOf = net.Socket.prototype.emit;
+(net.Socket.prototype as unknown as { emit: unknown }).emit = function (this: net.Socket, ev: string, ...a: unknown[]) {
+  if (ev === "error") {
+    const me = this as unknown as Record<string, unknown>;
+    console.error(
+      "TRACE socket error",
+      JSON.stringify({
+        test: expect.getState().currentTestName,
+        message: String((a[0] as Error | undefined)?.message),
+        side: me._httpMessage ? "client" : me.server ? "server" : "other",
+        errorListeners: this.listenerCount("error"),
+        bytesWritten: this.bytesWritten,
+        destroyed: this.destroyed,
+        path: (this as unknown as { _pendingData?: unknown })._pendingData ? "pending" : "none",
+      }),
+      new Error("emit site").stack,
+    );
+  }
+  return (emitOf as (...x: unknown[]) => boolean).apply(this, [ev, ...a]);
+};
+process.on("uncaughtExceptionMonitor", (e, origin) => console.error("TRACE uncaught", origin, e.stack));
+/* eslint-enable */
+
 let dir: string;
 let socket: string;
 let server: net.Server;
