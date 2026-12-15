@@ -4,8 +4,17 @@ import * as os from "os";
 import * as path from "path";
 import { writeFileAtomic } from "../shared/atomic-write.js";
 
-export const defaultStateDir = (): string =>
-  path.join(os.homedir(), ".local", "share", "den-edge");
+export const baseStateDir = (): string => path.join(os.homedir(), ".local", "share", "den-edge");
+
+export function defaultStateDir(): string {
+  try {
+    const pointer = JSON.parse(fs.readFileSync(path.join(baseStateDir(), "adopted.json"), "utf-8")) as { root?: unknown };
+    if (typeof pointer.root === "string" && path.isAbsolute(pointer.root)) return pointer.root;
+  } catch {
+    return baseStateDir();
+  }
+  return baseStateDir();
+}
 
 export const edgeSocket = (env: NodeJS.ProcessEnv = process.env): string =>
   env.DEN_EDGE_SOCKET || path.join(defaultStateDir(), "api.sock");

@@ -238,6 +238,21 @@ export function openRegistry(options: RegistryOptions) {
         return { urls: routes.map((r) => urlFor(draft, r.host)), ...(token ? { token } : {}) };
       }),
 
+    importSet: (owner: string, set: string, body: unknown): Promise<void> =>
+      change((draft) => {
+        assertId(owner, "owner");
+        assertId(set, "set");
+        const routes = routeList(body);
+        const sets = own(draft.sets, owner) ?? {};
+        delete sets[set];
+        draft.sets[owner] = sets;
+        assertFree(
+          draft,
+          routes.map((r) => r.host),
+        );
+        sets[set] = routes;
+      }),
+
     deleteRoutes: (owner: string, set: string, auth: Auth): Promise<void> =>
       change((draft) => {
         authorize(draft, owner, auth);
