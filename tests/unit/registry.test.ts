@@ -75,6 +75,21 @@ describe("port leases", () => {
     expect(reg.claims().map((c) => c.owner)).toEqual(["d1"]);
   });
 
+  it("lets a released id register again without its old token", async () => {
+    const reg = open();
+    const first = await reg.registerDen("d1", den("one"), {});
+    await reg.releaseDen("d1", { token: first.token });
+    const again = await reg.registerDen("d1", den("one"), {});
+    expect(again.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(again.token).not.toBe(first.token);
+  });
+
+  it.each([80, 8443])("never leases the server's own port %i, even to one that says it listens", async (port) => {
+    const reg = open({ ports: { http: 80, https: 8443 } });
+    const r = await reg.registerDen("d1", den("one", { preferredPort: port, listening: true }), {});
+    expect(r.port).toBe(7800);
+  });
+
   it("frees the port and names of a released Den", async () => {
     const reg = open();
     const { token } = await reg.registerDen("d1", den("one"), {});

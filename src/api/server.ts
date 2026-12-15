@@ -13,6 +13,7 @@ export interface ApiOptions {
   adminToken: string;
   status: () => EdgeStatus | Promise<EdgeStatus>;
   apply: () => Promise<void>;
+  shutdown?: () => void;
 }
 
 async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -35,7 +36,11 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
   return body as Record<string, unknown>;
 }
 
-export function createApiServer(options: ApiOptions): http.Server {
+export type ApiServer = http.Server & {
+  refresh: () => Promise<{ applied: boolean; problem?: string }>;
+};
+
+export function createApiServer(options: ApiOptions): ApiServer {
   const { registry } = options;
   let pending = true;
   let generation = 0;
@@ -87,6 +92,10 @@ export function createApiServer(options: ApiOptions): http.Server {
         const state: RouteState = pending ? "pending" : "applied";
         return { routes: registry.routes().map((r) => ({ ...r, state })) };
       }
+      case "POST shutdown":
+        if (!auth.admin || !options.shutdown) throw new EdgeError("token_mismatch");
+        setImmediate(options.shutdown);
+        return {};
       case "GET claims":
         return { claims: registry.claims() };
       case "PUT dens/:": {
@@ -120,7 +129,7 @@ export function createApiServer(options: ApiOptions): http.Server {
     }
   };
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     const send = (status: number, body: unknown): void => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
@@ -134,6 +143,7 @@ export function createApiServer(options: ApiOptions): http.Server {
       },
     );
   });
+  return Object.assign(server, { refresh: applied });
 }
 
 const answers = (socket: string): Promise<boolean> =>

@@ -1,0 +1,89 @@
+import { spawnSync } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import { EdgeError } from "../api/errors.js";
+import { EDGE_LIVE_DIR, EDGE_ROOT_LABEL, edgeNames, renderEdgeCompose } from "../edge/render.js";
+import type { EdgeConfig } from "../edge/types.js";
+import { writeFileAtomic } from "../shared/atomic-write.js";
+import type { Exec } from "./exec-type.js";
+
+export const ROUTES_FILE = "routes.yml";
+
+const COPY = [
+  "set -e",
+  `[ -d ${EDGE_LIVE_DIR} ]`,
+  "in=$(mktemp -d /tmp/den-route-files.XXXXXX)",
+  "trap 'rm -rf \"$in\"' EXIT",
+  'tar -x -C "$in"',
+  `[ -f "$in/${ROUTES_FILE}" ]`,
+  `cp "$in/${ROUTES_FILE}" ${EDGE_LIVE_DIR}/${ROUTES_FILE}.tmp`,
+  `mv ${EDGE_LIVE_DIR}/${ROUTES_FILE}.tmp ${EDGE_LIVE_DIR}/${ROUTES_FILE}`,
+].join("\n");
+
+export interface ProxyInput {
+  config: EdgeConfig;
+  stateDir: string;
+  routes: string;
+  networks: string[];
+  recreate: boolean;
+  exec: Exec;
+}
+
+export function applyProxy(input: ProxyInput): void {
+  const { config, stateDir, exec } = input;
+  const names = edgeNames(config.org);
+  const down = new EdgeError("docker_down");
+  const docker = (args: string[], opts: { input?: Buffer } = {}) => {
+    try {
+      return exec("docker", args, { timeout: 120_000, ...opts });
+    } catch (e) {
+      console.error(e);
+      throw down;
+    }
+  };
+  const must = (args: string[], opts: { input?: Buffer } = {}): void => {
+    const r = docker(args, opts);
+    if (r.code !== 0) {
+      console.error(`docker ${args[0]}: ${r.err || r.out}`);
+      throw down;
+    }
+  };
+
+  must(["version", "--format", "{{.Server.Version}}"]);
+  const owner = docker([
+    "inspect",
+    "--type",
+    "container",
+    "-f",
+    `{{index .Config.Labels "${EDGE_ROOT_LABEL}"}}`,
+    names.container,
+  ]);
+  if (owner.code === 0 && owner.out !== stateDir)
+    throw new EdgeError("name_taken", { host: names.container, owner: owner.out });
+
+  writeFileAtomic(path.join(stateDir, "dynamic", ROUTES_FILE), input.routes, { mode: 0o600 });
+  const compose = path.join(stateDir, "compose.yml");
+  writeFileAtomic(compose, renderEdgeCompose(config, stateDir), { mode: 0o600 });
+
+  const state = docker(["inspect", "--type", "container", "-f", "{{.State.Running}}", names.container]);
+  if (input.recreate || state.code !== 0 || state.out !== "true") {
+    if (docker(["network", "inspect", names.network]).code !== 0) must(["network", "create", names.network]);
+    for (const dir of ["certs", "dynamic"]) fs.mkdirSync(path.join(stateDir, dir), { recursive: true });
+    must(["compose", "-f", compose, "up", "-d", "--remove-orphans"]);
+  }
+  for (const network of input.networks) {
+    const joined = docker(["network", "connect", network, names.container]);
+    if (joined.code !== 0 && !/already exists/i.test(joined.err))
+      console.error(`docker network connect ${network}: ${joined.err}`);
+  }
+  const tar = spawnSync("tar", ["-cf", "-", "-C", path.join(stateDir, "dynamic"), ROUTES_FILE], {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (tar.status !== 0) throw new Error(`tar: ${String(tar.stderr).trim()}`);
+  must(["exec", "-i", names.container, "sh", "-c", COPY], { input: tar.stdout });
+}
+
+export function proxyDown(stateDir: string, exec: Exec): void {
+  const compose = path.join(stateDir, "compose.yml");
+  if (fs.existsSync(compose)) exec("docker", ["compose", "-f", compose, "down"], { timeout: 120_000 });
+}
