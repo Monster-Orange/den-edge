@@ -59,6 +59,7 @@ export interface EdgeStatus {
   https: boolean;
   publish: boolean;
   docker: boolean;
+  rejected?: { source: string; code: string; host?: string; owner?: string; reason?: string }[];
 }
 
 export const API_VERSION = 1;
