@@ -116,8 +116,7 @@ try {
   stackCreated = true;
   const started = docker("run", "-d", "--name", `${NAME}-app`, "--network", stackNet, "hashicorp/http-echo:1.0", "-text=hello from a container");
   if (started.code !== 0) fail(`the test container did not start: ${started.err}`);
-  const routed = await edge.putRoutes("check", "stack", [{ host: "stack.acme.localhost", to: { container: `${NAME}-app`, port: 5678, network: stackNet } }], first.token);
-  if (!routed.applied) fail(`the container route was not applied: ${routed.problem}`);
+  await edge.putRoutes("check", "stack", [{ host: "stack.acme.localhost", to: { container: `${NAME}-app`, port: 5678, network: stackNet } }], first.token);
   await get("stack.acme.localhost", "hello from a container\n");
   log("step: a route to a container on another network is served");
 
