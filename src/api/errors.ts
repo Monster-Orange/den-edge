@@ -7,6 +7,7 @@ const STATUS = {
   route_invalid: 422,
   cert_failed: 500,
   docker_down: 503,
+  network_missing: 503,
   bad_request: 400,
   not_found: 404,
   internal: 500,

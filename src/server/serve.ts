@@ -43,6 +43,7 @@ function applyAll(
   options: ServerOptions & { exec: Exec },
   recreate: boolean,
   extra: IncludedFile[],
+  keep: string[],
 ): void {
   const routes = registry.routes();
   const known = registry.domains();
@@ -100,6 +101,7 @@ function applyAll(
     }),
     networks: [...new Set(routes.flatMap((r) => ("network" in r.to ? [r.to.network] : [])))],
     extra,
+    keep,
     recreate,
     exec: options.exec,
   });
@@ -120,7 +122,6 @@ export async function startServer(options: ServerOptions) {
     });
     const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
     let rejected: Rejected[] = [];
-    let includedFiles: IncludedFile[] = [];
     let docker = true;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
@@ -130,8 +131,7 @@ export async function startServer(options: ServerOptions) {
           const fromFiles = await syncRoutesDir(registry, routesDir);
           const included = readIncludes(settings.include, registry);
           rejected = [...fromFiles, ...included.rejected];
-          if (!included.incomplete) includedFiles = included.files;
-          applyAll(settings, registry, { ...options, exec }, recreate, includedFiles);
+          applyAll(settings, registry, { ...options, exec }, recreate, included.files, included.keep);
           docker = true;
           recreate = false;
         } catch (e) {

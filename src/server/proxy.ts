@@ -26,6 +26,7 @@ export interface ProxyInput {
   stateDir: string;
   routes: string;
   extra?: { name: string; text: string }[];
+  keep?: string[];
   networks: string[];
   recreate: boolean;
   exec: Exec;
@@ -63,11 +64,17 @@ export function applyProxy(input: ProxyInput): void {
   if (owner.code === 0 && owner.out !== stateDir)
     throw new EdgeError("name_taken", { host: names.container, owner: owner.out });
 
+  for (const network of [...new Set([...config.networks, ...(config.dockerLabels ? [config.dockerLabels.network] : [])])])
+    if (docker(["network", "inspect", network]).code !== 0) throw new EdgeError("network_missing", { host: network });
+
   const dynamic = path.join(stateDir, "dynamic");
   writeFileAtomic(path.join(dynamic, ROUTES_FILE), input.routes, { mode: 0o600 });
   const extra = input.extra ?? [];
+  const keep = input.keep ?? [];
+  const kept = (name: string): boolean => keep.some((k) => name.startsWith(k));
   for (const old of fs.readdirSync(dynamic))
-    if (old.startsWith(INCLUDE_PREFIX) && !extra.some((x) => x.name === old)) fs.rmSync(path.join(dynamic, old));
+    if (old.startsWith(INCLUDE_PREFIX) && !extra.some((x) => x.name === old) && !kept(old)) fs.rmSync(path.join(dynamic, old));
+  const keptNames = fs.readdirSync(dynamic).filter((n) => n.startsWith(INCLUDE_PREFIX) && kept(n) && !extra.some((x) => x.name === n));
   for (const { name, text } of extra) writeFileAtomic(path.join(dynamic, name), text, { mode: 0o600 });
   const compose = path.join(stateDir, "compose.yml");
   const applied = path.join(stateDir, "compose.applied.yml");
@@ -87,7 +94,7 @@ export function applyProxy(input: ProxyInput): void {
     if (joined.code !== 0 && !/already exists/i.test(joined.err))
       console.error(`docker network connect ${network}: ${joined.err}`);
   }
-  const tar = spawnSync("tar", ["-cf", "-", "-C", dynamic, ROUTES_FILE, ...extra.map((x) => x.name)], {
+  const tar = spawnSync("tar", ["-cf", "-", "-C", dynamic, ROUTES_FILE, ...extra.map((x) => x.name), ...keptNames], {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (tar.status !== 0) throw new Error(`tar: ${String(tar.stderr).trim()}`);
