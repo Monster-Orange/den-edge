@@ -52,7 +52,10 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
       if (args[0] === "exec") {
         fake.synced = fs.readFileSync(`${stateDir()}/dynamic/routes.yml`, "utf-8");
         fake.files = Object.fromEntries(
-          fs.readdirSync(`${stateDir()}/dynamic`).map((f) => [f, fs.readFileSync(`${stateDir()}/dynamic/${f}`, "utf-8")]),
+          fs
+            .readdirSync(`${stateDir()}/dynamic`)
+            .filter((f) => f.endsWith(".yml"))
+            .map((f) => [f, fs.readFileSync(`${stateDir()}/dynamic/${f}`, "utf-8")]),
         );
       }
       return ok();

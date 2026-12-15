@@ -18,7 +18,28 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "den-edge-check-"));
 const stateDir = path.join(dir, "state");
 const settingsFile = path.join(dir, "config.yml");
 const logFile = process.env.CHECK_OUT || path.join(dir, "check.log");
-fs.writeFileSync(settingsFile, `ports: { http: ${HTTP}, https: ${HTTPS} }\n`);
+const rawDir = path.join(dir, "raw");
+const RAW_PORT = 19001;
+fs.mkdirSync(rawDir);
+fs.writeFileSync(settingsFile, `ports: { http: ${HTTP}, https: ${HTTPS} }\ninclude: [${rawDir}]\n`);
+const rawFile = path.join(rawDir, "extra.yml");
+fs.writeFileSync(
+  rawFile,
+  [
+    "http:",
+    "  routers:",
+    "    rawcheck:",
+    "      entryPoints: [websecure]",
+    "      rule: Host(`raw.acme.localhost`)",
+    "      service: rawcheck",
+    "      tls: {}",
+    "  services:",
+    "    rawcheck:",
+    "      loadBalancer:",
+    `        servers: [{ url: "http://host.docker.internal:${RAW_PORT}" }]`,
+    "",
+  ].join("\n"),
+);
 
 const log = (line) => {
   console.log(line);
@@ -85,6 +106,10 @@ try {
   const body = await get("check.acme.localhost", "hello from the test service");
   log(`step: https request -> ${body}`);
 
+  services.push(await serve(RAW_PORT, "hello from the raw file"));
+  await get("raw.acme.localhost", "hello from the raw file");
+  log("step: a raw proxy file from an include folder is served");
+
   const ports = docker("port", `${NAME}-edge`).out;
   if (!ports.includes(String(HTTP)) || !ports.includes(String(HTTPS))) fail("the proxy does not publish the check ports");
   if (/:(80|443)\b/.test(ports)) fail("the proxy publishes port 80 or 443");
@@ -105,6 +130,11 @@ try {
   services.push(await serve(other.port, "hello from the second service"));
   await get("check2.acme.localhost", "hello from the second service");
   log("step: a name added by the restarted server is served");
+
+  fs.rmSync(rawFile);
+  await server.refresh();
+  await get("raw.acme.localhost", "404 page not found");
+  log("step: a raw file that is removed is no longer served");
 
   docker("logs", "--tail", "50", `${NAME}-edge`);
   await server.close();

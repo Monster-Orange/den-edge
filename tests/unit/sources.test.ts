@@ -95,6 +95,48 @@ describe("routes.d", () => {
   });
 });
 
+describe("routes.d, changes while the server runs", () => {
+  it("serves a file again after its owner changes, with no rejection", async () => {
+    write(routesD(), "shop.yml", routeFile("first", ["shop.acme.localhost"]));
+    const { server, edge } = await start();
+    write(routesD(), "shop.yml", routeFile("second", ["shop.acme.localhost"]));
+    await server.refresh();
+    expect(served("shop.acme.localhost")).toBe(true);
+    expect(await rejected(edge)).toEqual([]);
+    expect((await edge.claims()).find((c) => c.host === "shop.acme.localhost")?.owner).toBe("file-second");
+  });
+
+  it("serves a renamed file's hosts at once, with no gap", async () => {
+    write(routesD(), "old.yml", routeFile("shop", ["shop.acme.localhost"]));
+    const { server } = await start();
+    fs.renameSync(path.join(routesD(), "old.yml"), path.join(routesD(), "new.yml"));
+    await server.refresh();
+    expect(served("shop.acme.localhost")).toBe(true);
+  });
+
+  it("keeps what is served when the folder cannot be read, and says so", async () => {
+    write(routesD(), "shop.yml", routeFile("shop", ["shop.acme.localhost"]));
+    const { server, edge } = await start();
+    fs.chmodSync(routesD(), 0o000);
+    try {
+      await server.refresh();
+      expect(served("shop.acme.localhost")).toBe(true);
+      expect(await rejected(edge)).toEqual([expect.objectContaining({ source: "routes.d", code: "unreadable" })]);
+    } finally {
+      fs.chmodSync(routesD(), 0o755);
+    }
+  });
+
+  it("removes the routes of a file edited into something invalid", async () => {
+    write(routesD(), "shop.yml", routeFile("shop", ["shop.acme.localhost"]));
+    const { server, edge } = await start();
+    write(routesD(), "shop.yml", "not: [valid");
+    await server.refresh();
+    expect(served("shop.acme.localhost")).toBe(false);
+    expect(await rejected(edge)).toEqual([expect.objectContaining({ source: "shop.yml", code: "unparsable" })]);
+  });
+});
+
 describe("include folders", () => {
   const settings = () => fs.writeFileSync(path.join(dir, "config.yml"), `include: [${raw()}]\n`);
   const good = `http:\n  routers:\n    tools:\n      rule: Host(\`tools.acme.localhost\`)\n      service: tools\n  services:\n    tools:\n      loadBalancer:\n        servers: [{ url: "http://127.0.0.1:9000" }]\n`;
@@ -110,6 +152,47 @@ describe("include folders", () => {
     fs.rmSync(path.join(raw(), "tools.yml"));
     await server.refresh();
     expect(names()).toEqual([]);
+  });
+
+  it("serves a .yaml file, under a name the proxy's copy picks up, beside a .yml of the same name", async () => {
+    settings();
+    write(raw(), "tools.yml", good);
+    write(raw(), "tools.yaml", good.replaceAll("tools", "more").replace("Host(`more.", "Host(`more2."));
+    await start();
+    const copied = Object.keys(docker.files).filter((f) => f.startsWith("inc-"));
+    expect(copied).toHaveLength(2);
+    expect(new Set(copied).size).toBe(2);
+  });
+
+  it("keeps the files it served when an include folder cannot be read, and says so", async () => {
+    settings();
+    write(raw(), "tools.yml", good);
+    const { server, edge } = await start();
+    fs.chmodSync(raw(), 0o000);
+    try {
+      await server.refresh();
+      expect(Object.keys(docker.files).filter((f) => f.startsWith("inc-"))).toHaveLength(1);
+      expect(await rejected(edge)).toEqual([expect.objectContaining({ source: "raw", code: "unreadable" })]);
+    } finally {
+      fs.chmodSync(raw(), 0o755);
+    }
+  });
+
+  it("refuses a host another owns whatever its letter case", async () => {
+    settings();
+    const { server, edge } = await start();
+    await edge.register("d1", den("one"));
+    write(raw(), "x.yml", good.replace("tools.acme.localhost", "ONE.Acme.localhost"));
+    await server.refresh();
+    expect(await rejected(edge)).toEqual([expect.objectContaining({ code: "name_taken", host: "one.acme.localhost" })]);
+  });
+
+  it.each(["to-https", "route-0123456789abcdef", "proof-0123456789abcdef"])("refuses a raw file that defines the server's own name %s", async (name) => {
+    settings();
+    write(raw(), "x.yml", good.replaceAll("tools", name));
+    const { edge } = await start();
+    expect(Object.keys(docker.files).filter((f) => f.startsWith("inc-"))).toEqual([]);
+    expect(await rejected(edge)).toEqual([expect.objectContaining({ source: "raw/x.yml", code: "reserved_name" })]);
   });
 
   it.each([
