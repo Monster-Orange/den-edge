@@ -25,6 +25,8 @@ export interface Settings {
   domains: Domain[];
   image: string;
   networks: string[];
+  include: string[];
+  dockerLabels: { network: string } | null;
   mounts: Record<string, string>;
   args: string[];
   publishAddresses?: string[];
@@ -54,6 +56,8 @@ export function readSettings(file: string): Settings {
     domains: [],
     image: DEFAULT_TRAEFIK_IMAGE,
     networks: [],
+    include: [],
+    dockerLabels: null,
     mounts: {},
     args: [],
   };
@@ -81,7 +85,12 @@ export function readSettings(file: string): Settings {
     } else if (key === "domains") settings.domains = domains(value) ?? bad(key);
     else if (key === "image") settings.image = typeof value === "string" && value ? value : bad(key);
     else if (key === "networks") settings.networks = strings(value) ? value : bad(key);
-    else if (key === "args") settings.args = strings(value) ? value : bad(key);
+    else if (key === "include")
+      settings.include = strings(value) ? value.map((f) => home(f) as string) : bad(key);
+    else if (key === "docker_labels") {
+      if (!isObject(value) || typeof value.network !== "string" || !value.network) return bad(key);
+      settings.dockerLabels = { network: value.network };
+    } else if (key === "args") settings.args = strings(value) ? value : bad(key);
     else if (key === "mounts") {
       if (!isObject(value) || !strings(Object.values(value))) return bad(key);
       settings.mounts = Object.fromEntries(
