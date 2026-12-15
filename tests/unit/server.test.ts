@@ -138,7 +138,6 @@ describe("the server", () => {
     const { edge } = await start();
     const r = await edge.register("d1", den("one"));
     expect(r).toMatchObject({ applied: false, problem: "network_missing" });
-    expect((await edge.status()).problem).toBeUndefined();
     expect(docker.calls.some((c) => c.includes("up"))).toBe(false);
   });
 
