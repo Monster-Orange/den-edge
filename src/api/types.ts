@@ -59,7 +59,7 @@ export interface EdgeStatus {
   https: boolean;
   publish: boolean;
   docker: boolean;
-  problem?: { code: string; network?: string };
+  problem?: { code: string; network?: string; host?: string };
   rejected?: { source: string; code: string; host?: string; owner?: string; reason?: string }[];
 }
 

@@ -174,6 +174,9 @@ describe("the server", () => {
     const refused = await edge.register("d1", { ...den("one"), domains });
     expect(refused).toMatchObject({ applied: false, problem: "cert_failed" });
     expect(docker.caRoots).toEqual([]);
+    const shown = (await edge.status()).problem;
+    expect(shown).toMatchObject({ code: "cert_failed", host: "acme.localhost" });
+    expect(shown).not.toHaveProperty("network");
     fs.writeFileSync(path.join(ca, "rootCA.pem"), "ca");
     fs.writeFileSync(path.join(ca, "rootCA-key.pem"), "key");
     const again = await edge.register("d1", { ...den("one"), domains }, refused.token);

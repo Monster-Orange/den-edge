@@ -123,7 +123,7 @@ export async function startServer(options: ServerOptions) {
     const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
     let rejected: Rejected[] = [];
     let docker = true;
-    let problem: { code: string; network?: string } | undefined;
+    let problem: { code: string; network?: string; host?: string } | undefined;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
     const apply = (): Promise<void> => {
@@ -138,7 +138,9 @@ export async function startServer(options: ServerOptions) {
           recreate = false;
         } catch (e) {
           docker = !(e instanceof EdgeError && e.code === "docker_down");
-          problem = e instanceof EdgeError ? { code: e.code, ...(e.host ? { network: e.host } : {}) } : undefined;
+          problem = e instanceof EdgeError
+              ? { code: e.code, ...(e.host ? { [e.code === "network_missing" ? "network" : "host"]: e.host } : {}) }
+              : undefined;
           if (e instanceof EdgeError && e.code === "cert_failed") recreate = false;
           throw e;
         }
