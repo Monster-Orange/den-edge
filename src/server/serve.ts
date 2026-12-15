@@ -123,6 +123,7 @@ export async function startServer(options: ServerOptions) {
     const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
     let rejected: Rejected[] = [];
     let docker = true;
+    let problem: { code: string; network?: string } | undefined;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
     const apply = (): Promise<void> => {
@@ -133,9 +134,11 @@ export async function startServer(options: ServerOptions) {
           rejected = [...fromFiles, ...included.rejected];
           applyAll(settings, registry, { ...options, exec }, recreate, included.files, included.keep);
           docker = true;
+          problem = undefined;
           recreate = false;
         } catch (e) {
           docker = !(e instanceof EdgeError && e.code === "docker_down");
+          problem = e instanceof EdgeError ? { code: e.code, ...(e.host ? { network: e.host } : {}) } : undefined;
           if (e instanceof EdgeError && e.code === "cert_failed") recreate = false;
           throw e;
         }
@@ -155,6 +158,7 @@ export async function startServer(options: ServerOptions) {
         https: registry.domains().length === 0 || registry.domains().some((d) => d.tls.strategy !== "none"),
         publish: settings.publish,
         docker,
+        ...(problem ? { problem } : {}),
         rejected,
       }),
     });

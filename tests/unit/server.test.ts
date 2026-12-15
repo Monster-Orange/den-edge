@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -133,12 +133,19 @@ describe("the server", () => {
     ["docker_labels: { network: apps-network }\n", "apps-network"],
     ["networks: [shared-net]\n", "shared-net"],
   ])("says which network is missing when the proxy cannot join it (%#)", async (config, network) => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
     fs.writeFileSync(path.join(dir, "config.yml"), config);
     docker.missingNetworks = [network];
     const { edge } = await start();
     const r = await edge.register("d1", den("one"));
     expect(r).toMatchObject({ applied: false, problem: "network_missing" });
     expect(docker.calls.some((c) => c.includes("up"))).toBe(false);
+    expect((await edge.status()).problem).toEqual({ code: "network_missing", network });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(network));
+    docker.missingNetworks = [];
+    await edge.register("d2", den("two"));
+    expect((await edge.status()).problem).toBeUndefined();
+    logged.mockRestore();
   });
 
   it("publishes no port behind a front proxy", async () => {

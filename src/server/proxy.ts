@@ -65,7 +65,10 @@ export function applyProxy(input: ProxyInput): void {
     throw new EdgeError("name_taken", { host: names.container, owner: owner.out });
 
   for (const network of [...new Set([...config.networks, ...(config.dockerLabels ? [config.dockerLabels.network] : [])])])
-    if (docker(["network", "inspect", network]).code !== 0) throw new EdgeError("network_missing", { host: network });
+    if (docker(["network", "inspect", network]).code !== 0) {
+      console.error(`network_missing: the Docker network ${network} does not exist (named in networks or docker_labels)`);
+      throw new EdgeError("network_missing", { host: network });
+    }
 
   const dynamic = path.join(stateDir, "dynamic");
   writeFileAtomic(path.join(dynamic, ROUTES_FILE), input.routes, { mode: 0o600 });
