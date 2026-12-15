@@ -133,7 +133,7 @@ try {
 
   fs.rmSync(rawFile);
   await server.refresh();
-  await get("raw.acme.localhost", "404 page not found");
+  await get("raw.acme.localhost", "404 page not found\n");
   log("step: a raw file that is removed is no longer served");
 
   docker("logs", "--tail", "50", `${NAME}-edge`);

@@ -120,6 +120,7 @@ export async function startServer(options: ServerOptions) {
     });
     const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
     let rejected: Rejected[] = [];
+    let includedFiles: IncludedFile[] = [];
     let docker = true;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
@@ -129,7 +130,8 @@ export async function startServer(options: ServerOptions) {
           const fromFiles = await syncRoutesDir(registry, routesDir);
           const included = readIncludes(settings.include, registry);
           rejected = [...fromFiles, ...included.rejected];
-          applyAll(settings, registry, { ...options, exec }, recreate, included.files);
+          if (!included.incomplete) includedFiles = included.files;
+          applyAll(settings, registry, { ...options, exec }, recreate, includedFiles);
           docker = true;
           recreate = false;
         } catch (e) {
