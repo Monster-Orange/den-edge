@@ -4,10 +4,26 @@ One local edge server per machine: HTTPS names, certificates and port leases for
 
 - Runs once per machine. It owns ports 80 and 443 and runs Traefik underneath.
 - An app registers and gets a leased port that stays the same across restarts.
-- Anything else registers with a route file, a command or a small local API.
+- Anything else registers with a route file, an include folder, or the small local API (HTTP over a Unix socket) that Den and other tools use. There is no command that registers a route.
 - A host name belongs to whoever claimed it first.
 
-Status: early development. Nothing is published to npm yet. The server is tested on Linux against real Docker in CI. It has not been tried with real Docker on macOS yet.
+Status: early (0.1.x). The server is tested on Linux against real Docker in CI. It has not been tried with real Docker on macOS yet.
+
+## Install and run
+
+Needs Node 22.13 or newer, Docker, and [mkcert](https://github.com/FiloSottile/mkcert) (for local certificates).
+
+```
+npm install --global @monster-orange/den-edge
+den-edge up        # installs and starts it as a user service (launchd or systemd)
+den-edge status    # what is running, and what was rejected
+den-edge claims    # host names and who holds them
+den-edge release <host|id>
+den-edge trust     # install the local certificate authority
+den-edge down      # stop and remove the service
+den-edge serve     # run in the foreground
+```
+
 
 ## Folders
 
@@ -29,12 +45,12 @@ domains:
   - name: example.localhost
     tls: { strategy: mkcert }
 include: []                   # folders of raw Traefik files
-docker_labels: { network: apps-network }
-networks: []                  # Docker networks the proxy joins
+networks: []                  # Docker networks the proxy joins; each must exist
+# docker_labels: { network: apps-network }   # turns the Docker provider on; the network must exist
 image: traefik:v3.7.17
 ```
 
-A setting the server does not know is refused with its name. `access_log` is not supported yet (see the issues).
+The settings file is read when the server starts: after changing it, restart the service (`den-edge down`, then `den-edge up`). A setting the server does not know is refused with its name. A network in `networks` or `docker_labels` that does not exist stops the proxy from starting and the error is `network_missing`, naming it. `access_log` is not supported yet (see the issues).
 
 ## Route files (`routes.d/`)
 
@@ -58,15 +74,15 @@ routes:
 
 ## Include folders (`include:`)
 
-Folders of raw proxy files (middlewares, extra routers). Each file is checked, then copied in beside the generated routes:
+Folders of raw proxy files (extra routers with their services, plus any middlewares they use). Each file is checked, then copied in beside the generated routes:
 
-- it must parse, and every router must name a service that exists;
+- it must parse and have at least one router and one service; a file with only middlewares is refused (`no_routers`). Every router must name a service that exists;
 - no name may start with `den-` or be one the server defines itself (`to-https`, `route-…`, `proof-…`);
 - no edge proof header;
 - no router rule may name a host (written as ``Host(`…`)``, compared in lower case) that another owner has;
 - no name another included file already defines.
 
-A file that fails is not served and is listed under `rejected`. Not checked: rules written with `HostRegexp`, and rules with no host at all. An include folder that cannot be read keeps its previous files.
+A file that fails is not served and is listed under `rejected`. Not checked: rules written with `HostRegexp`, rules with no host at all, and the `tcp`, `udp` and `tls` sections, which are copied as written. An include folder that cannot be read keeps its previous files.
 
 ## Docker labels
 
