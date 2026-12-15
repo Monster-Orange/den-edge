@@ -1,6 +1,6 @@
 {
   "name": "@monster-orange/den-edge",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "One local edge server per machine: HTTPS names, certificates and port leases for many apps",
   "type": "module",
   "license": "MIT",
