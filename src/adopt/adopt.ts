@@ -328,8 +328,14 @@ async function deadStacks(claims: Map<string, Owner>, files: Found[], exec: Exec
   return dead;
 }
 
+function madeFor(stack: string, network: string): boolean {
+  if (!network.startsWith(`${stack}-`)) return false;
+  const rest = network.slice(stack.length + 1);
+  return /^[^_]+_default$/.test(rest) || /^[^_]+--.+$/.test(rest);
+}
+
 function networksOfGone(files: Found[], dead: Map<string, Dropped>, ctx: StackContext): string[] {
-  const named = [...dead.keys()].flatMap((stack) => ctx.edgeNetworks.filter((n) => n.startsWith(`${stack}-`)));
+  const named = [...dead.keys()].flatMap((stack) => ctx.edgeNetworks.filter((n) => madeFor(stack, n)));
   const headed = files.filter((f) => dead.has(f.stack)).flatMap((f) => f.head?.networks ?? []);
   return [...named, ...headed];
 }
@@ -617,8 +623,9 @@ function restore(folder: string, settingsFile: string, kept: Kept): void {
   } else fs.rmSync(at("certs"), { recursive: true, force: true });
   if (!kept.token) fs.rmSync(at("admin-token"), { force: true });
   fs.rmSync(at("api.sock"), { force: true });
-  fs.rmSync(backup, { recursive: true, force: true });
 }
+
+const dropBackup = (folder: string): void => fs.rmSync(path.join(folder, BACKUP_DIR), { recursive: true, force: true });
 
 export async function adopt(input: AdoptInput): Promise<AdoptResult> {
   const { folder, stateDir, settingsFile } = input;
@@ -651,6 +658,7 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
         pointer = true;
       } catch (e) {
         restore(folder, settingsFile, kept);
+        dropBackup(folder);
         fs.rmSync(markerOf(folder), { force: true });
         if (pointer) fs.rmSync(pointerFile(stateDir), { force: true });
         throw e;
@@ -660,12 +668,15 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
   );
 }
 
-async function unmark(folder: string, root: string, waitMs: number | undefined): Promise<void> {
+function unmark(folder: string, root: string): void {
   if (!fs.existsSync(markerOf(folder))) return;
-  await inFolder(folder, waitMs, async () => {
-    const mark = readJson(markerOf(folder));
-    if (isObject(mark) && mark.importedInto === root) fs.rmSync(markerOf(folder), { force: true });
-  });
+  const mark = readJson(markerOf(folder));
+  if (isObject(mark) && mark.importedInto === root) fs.rmSync(markerOf(folder), { force: true });
+}
+
+function inFolders<T>(folders: string[], waitMs: number | undefined, work: () => Promise<T>): Promise<T> {
+  const [first, ...rest] = folders;
+  return first === undefined ? work() : inFolder(first, waitMs, () => inFolders(rest, waitMs, work));
 }
 
 export async function undoAdopt(input: Pick<AdoptInput, "stateDir" | "settingsFile" | "lockWaitMs">): Promise<void> {
@@ -674,11 +685,15 @@ export async function undoAdopt(input: Pick<AdoptInput, "stateDir" | "settingsFi
   if (!root || !isObject(marker) || !isObject(marker.kept)) throw new AdoptError("not_adopted", [input.stateDir]);
   const kept = marker.kept as unknown as Kept;
   await locked(root, () =>
-    inFolder(root, input.lockWaitMs, async () => {
-      restore(root, input.settingsFile, kept);
-      for (const folder of importedFolders(marker)) await unmark(folder, root, input.lockWaitMs);
-      fs.rmSync(markerOf(root), { force: true });
-      fs.rmSync(pointerFile(input.stateDir), { force: true });
+    inFolder(root, input.lockWaitMs, () => {
+      const imported = importedFolders(marker).sort();
+      return inFolders(imported.filter((f) => fs.existsSync(f)), input.lockWaitMs, async () => {
+        restore(root, input.settingsFile, kept);
+        for (const folder of imported) unmark(folder, root);
+        fs.rmSync(markerOf(root), { force: true });
+        fs.rmSync(pointerFile(input.stateDir), { force: true });
+        dropBackup(root);
+      });
     }),
   );
 }
