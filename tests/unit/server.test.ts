@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -129,6 +129,25 @@ describe("the server", () => {
     expect(Object.keys(compose.networks)).toContain("apps-network");
   });
 
+  it.each([
+    ["docker_labels: { network: apps-network }\n", "apps-network"],
+    ["networks: [shared-net]\n", "shared-net"],
+  ])("says which network is missing when the proxy cannot join it (%#)", async (config, network) => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    fs.writeFileSync(path.join(dir, "config.yml"), config);
+    docker.missingNetworks = [network];
+    const { edge } = await start();
+    const r = await edge.register("d1", den("one"));
+    expect(r).toMatchObject({ applied: false, problem: "network_missing" });
+    expect(docker.calls.some((c) => c.includes("up"))).toBe(false);
+    expect((await edge.status()).problem).toEqual({ code: "network_missing", network });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(network));
+    docker.missingNetworks = [];
+    await edge.register("d2", den("two"));
+    expect((await edge.status()).problem).toBeUndefined();
+    logged.mockRestore();
+  });
+
   it("publishes no port behind a front proxy", async () => {
     fs.writeFileSync(path.join(dir, "config.yml"), "publish: false\n");
     const { edge } = await start();
@@ -155,6 +174,9 @@ describe("the server", () => {
     const refused = await edge.register("d1", { ...den("one"), domains });
     expect(refused).toMatchObject({ applied: false, problem: "cert_failed" });
     expect(docker.caRoots).toEqual([]);
+    const shown = (await edge.status()).problem;
+    expect(shown).toMatchObject({ code: "cert_failed", host: "acme.localhost" });
+    expect(shown).not.toHaveProperty("network");
     fs.writeFileSync(path.join(ca, "rootCA.pem"), "ca");
     fs.writeFileSync(path.join(ca, "rootCA-key.pem"), "key");
     const again = await edge.register("d1", { ...den("one"), domains }, refused.token);

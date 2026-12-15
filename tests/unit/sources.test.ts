@@ -178,6 +178,35 @@ describe("include folders", () => {
     }
   });
 
+  it("keeps the copy of a file that cannot be read for a moment, and says so", async () => {
+    settings();
+    write(raw(), "tools.yml", good);
+    const { server, edge } = await start();
+    fs.chmodSync(path.join(raw(), "tools.yml"), 0o000);
+    try {
+      await server.refresh();
+      expect(Object.keys(docker.files).filter((f) => f.startsWith("inc-"))).toHaveLength(1);
+      expect(await rejected(edge)).toEqual([expect.objectContaining({ source: "raw/tools.yml", code: "unreadable" })]);
+    } finally {
+      fs.chmodSync(path.join(raw(), "tools.yml"), 0o644);
+    }
+  });
+
+  it("keeps the files it served before a restart when the folder cannot be read at start", async () => {
+    settings();
+    write(raw(), "tools.yml", good);
+    const first = await start();
+    await first.server.close();
+    closers.pop();
+    fs.chmodSync(raw(), 0o000);
+    try {
+      await start();
+      expect(Object.keys(docker.files).filter((f) => f.startsWith("inc-"))).toHaveLength(1);
+    } finally {
+      fs.chmodSync(raw(), 0o755);
+    }
+  });
+
   it("refuses a host another owns whatever its letter case", async () => {
     settings();
     const { server, edge } = await start();
