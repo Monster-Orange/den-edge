@@ -33,7 +33,7 @@ describe("pickFreePort", () => {
   });
 
   it("reserves nothing unless asked", async () => {
-    expect(await pickFreePort({ start: 7778, inUse: async () => false })).toBe(7778);
+    expect(await pickFreePort({ start: 7780, inUse: async () => false })).toBe(7780);
   });
 });
 
