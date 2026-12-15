@@ -97,7 +97,7 @@ export function applyProxy(input: ProxyInput): void {
     if (joined.code !== 0 && !/already exists/i.test(joined.err))
       console.error(`docker network connect ${network}: ${joined.err}`);
   }
-  const tar = spawnSync("tar", ["-cf", "-", "-C", dynamic, ROUTES_FILE, ...extra.map((x) => x.name)], {
+  const tar = spawnSync("tar", ["-cf", "-", "-C", dynamic, ROUTES_FILE, ...extra.map((x) => x.name), ...keptNames.slice(0, 0)], {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (tar.status !== 0) throw new Error(`tar: ${String(tar.stderr).trim()}`);
