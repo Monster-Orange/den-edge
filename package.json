@@ -11,6 +11,9 @@
   "engines": {
     "node": ">=22.13"
   },
+  "bin": {
+    "den-edge": "dist/cli.js"
+  },
   "files": [
     "dist/",
     "LICENSE",

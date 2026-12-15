@@ -125,7 +125,7 @@ export function openRegistry(options: RegistryOptions) {
     const port = await pickFreePort({
       start: first,
       span: last - first,
-      reserved: [...not, ...Object.values(draft.dens).map((d) => d.port)],
+      reserved: [...not, ports.http, ports.https, ...Object.values(draft.dens).map((d) => d.port)],
       inUse,
     });
     if (port === null) throw new EdgeError("port_pool_full");
@@ -191,7 +191,11 @@ export function openRegistry(options: RegistryOptions) {
           const wanted = request.preferredPort;
           const leased = Object.values(draft.dens).some((d) => d.port === wanted);
           port =
-            wanted !== undefined && !leased && (request.listening || !(await inUse(wanted)))
+            wanted !== undefined &&
+            wanted !== ports.http &&
+            wanted !== ports.https &&
+            !leased &&
+            (request.listening || !(await inUse(wanted)))
               ? wanted
               : await freePort(draft);
         }
@@ -253,6 +257,7 @@ export function openRegistry(options: RegistryOptions) {
       }),
 
     claims: (): Claim[] => claimsOf(data),
+    proofs: (): Record<string, string> => Object.fromEntries(Object.entries(data.dens).map(([id, den]) => [id, den.proof])),
     domains,
     routes: (): OwnedRoute[] => [
       ...Object.entries(data.dens).flatMap(([owner, den]) =>

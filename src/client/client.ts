@@ -39,7 +39,7 @@ export function connectEdge(options: EdgeClientOptions = {}) {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       };
-      const req = http.request({ socketPath, method, path, headers, timeout }, (res) => {
+      const req = http.request({ socketPath, method, path, headers, timeout, agent: false }, (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("error", reject);
@@ -55,6 +55,7 @@ export function connectEdge(options: EdgeClientOptions = {}) {
           else resolve(answer as T);
         });
       });
+      req.on("socket", (s) => s.on("error", () => undefined));
       req.on("timeout", () => req.destroy(new Error(`no answer from ${socketPath}`)));
       req.on("error", reject);
       req.end(body === undefined ? undefined : JSON.stringify(body));

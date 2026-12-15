@@ -7,12 +7,14 @@ import { EdgeError } from "./errors.js";
 import { API_VERSION, type EdgeStatus, type RouteState } from "./types.js";
 
 const MAX_BODY = 1024 * 1024;
+const MAX_DRAIN = 64 * 1024 * 1024;
 
 export interface ApiOptions {
   registry: Registry;
   adminToken: string;
   status: () => EdgeStatus | Promise<EdgeStatus>;
   apply: () => Promise<void>;
+  shutdown?: () => void;
 }
 
 async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -20,9 +22,10 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new EdgeError("bad_request", { reason: "too_large" });
-    chunks.push(chunk as Buffer);
+    if (size <= MAX_BODY) chunks.push(chunk as Buffer);
+    else if (size > MAX_DRAIN) req.destroy();
   }
+  if (size > MAX_BODY) throw new EdgeError("bad_request", { reason: "too_large" });
   if (!chunks.length) return {};
   let body: unknown;
   try {
@@ -35,7 +38,11 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
   return body as Record<string, unknown>;
 }
 
-export function createApiServer(options: ApiOptions): http.Server {
+export type ApiServer = http.Server & {
+  refresh: () => Promise<{ applied: boolean; problem?: string }>;
+};
+
+export function createApiServer(options: ApiOptions): ApiServer {
   const { registry } = options;
   let pending = true;
   let generation = 0;
@@ -87,6 +94,10 @@ export function createApiServer(options: ApiOptions): http.Server {
         const state: RouteState = pending ? "pending" : "applied";
         return { routes: registry.routes().map((r) => ({ ...r, state })) };
       }
+      case "POST shutdown":
+        if (!auth.admin || !options.shutdown) throw new EdgeError("token_mismatch");
+        setImmediate(options.shutdown);
+        return {};
       case "GET claims":
         return { claims: registry.claims() };
       case "PUT dens/:": {
@@ -120,7 +131,7 @@ export function createApiServer(options: ApiOptions): http.Server {
     }
   };
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     const send = (status: number, body: unknown): void => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
@@ -134,6 +145,7 @@ export function createApiServer(options: ApiOptions): http.Server {
       },
     );
   });
+  return Object.assign(server, { refresh: applied });
 }
 
 const answers = (socket: string): Promise<boolean> =>

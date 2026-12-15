@@ -162,6 +162,14 @@ describe("the local API", () => {
     });
   });
 
+  it("refuses a body over 1 MiB", async () => {
+    const edge = connectEdge({ socket });
+    await expect(edge.request("PUT", "/v1/dens/d1", { ...den, label: "x".repeat(16 * 1024 * 1024) })).rejects.toMatchObject({
+      code: "bad_request",
+      reason: "too_large",
+    });
+  });
+
   it("answers already_running to a second listener, and takes over a socket nobody holds", async () => {
     await expect(listenApi(net.createServer(), socket)).rejects.toMatchObject({ code: "already_running" });
     const stale = path.join(dir, "stale.sock");
