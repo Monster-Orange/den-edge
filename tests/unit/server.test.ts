@@ -71,12 +71,24 @@ describe("settings", () => {
     ]);
   });
 
+  it("reads the include folders and the Docker label network, with ~ as the home folder", () => {
+    write("include: [~/traefik, /srv/raw]\ndocker_labels: { network: apps-network }\n");
+    const s = readSettings(path.join(dir, "config.yml"));
+    expect(s.include).toEqual([path.join(os.homedir(), "traefik"), "/srv/raw"]);
+    expect(s.dockerLabels).toEqual({ network: "apps-network" });
+    expect(readSettings(path.join(dir, "none.yml"))).toMatchObject({ include: [], dockerLabels: null });
+  });
+
   it.each([
     ["colour: blue", "colour"],
     ["ports: { http: 0, https: 443 }", "ports"],
     ["port_pool: [9, 1]", "port_pool"],
     ["domains: [{ name: 'not a name' }]", "domains"],
-    ["include: [/x]", "include"],
+    ["include: /x", "include"],
+    ["include: [1]", "include"],
+    ["docker_labels: {}", "docker_labels"],
+    ["docker_labels: { network: '' }", "docker_labels"],
+    ["access_log: true", "access_log"],
   ])("refuses %s, naming the key", (text, key) => {
     write(text);
     expect(() => readSettings(path.join(dir, "config.yml"))).toThrow(expect.objectContaining({ key }));
@@ -105,6 +117,16 @@ describe("the server", () => {
     const service = http.services[routerFor("one.acme.localhost").service as string];
     expect(service.loadBalancer.servers).toEqual([{ url: `http://host.docker.internal:${one.port}` }]);
     expect((await edge.routes()).map((r) => r.state)).toEqual(["applied", "applied", "applied"]);
+  });
+
+  it("reads Docker labels on the configured network, through the socket proxy", async () => {
+    fs.writeFileSync(path.join(dir, "config.yml"), "docker_labels: { network: apps-network }\n");
+    const { edge } = await start();
+    await edge.register("d1", den("one"));
+    const compose = yaml.parse(fs.readFileSync(path.join(dir, "compose.yml"), "utf-8"));
+    expect(Object.keys(compose.services)).toEqual(["edge", "docker-proxy"]);
+    expect(compose.services.edge.command).toContain("--providers.docker.network=apps-network");
+    expect(Object.keys(compose.networks)).toContain("apps-network");
   });
 
   it("publishes no port behind a front proxy", async () => {

@@ -8,6 +8,7 @@ export interface FakeDocker {
   running: boolean;
   label: string | null;
   synced: string;
+  files: Record<string, string>;
   mkcertFails: string[];
   caRoots: (string | undefined)[];
   failUps: number;
@@ -22,6 +23,7 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
     running: false,
     label: null,
     synced: "",
+    files: {},
     mkcertFails: [],
     caRoots: [],
     failUps: 0,
@@ -47,7 +49,15 @@ export function fakeDocker(stateDir: () => string): FakeDocker {
         return ok(args.join(" ").includes("Labels") ? (fake.label ?? stateDir()) : "true");
       }
       if (args[0] === "compose") fake.running = args.includes("up");
-      if (args[0] === "exec") fake.synced = fs.readFileSync(`${stateDir()}/dynamic/routes.yml`, "utf-8");
+      if (args[0] === "exec") {
+        fake.synced = fs.readFileSync(`${stateDir()}/dynamic/routes.yml`, "utf-8");
+        fake.files = Object.fromEntries(
+          fs
+            .readdirSync(`${stateDir()}/dynamic`)
+            .filter((f) => f.endsWith(".yml"))
+            .map((f) => [f, fs.readFileSync(`${stateDir()}/dynamic/${f}`, "utf-8")]),
+        );
+      }
       return ok();
     },
   };

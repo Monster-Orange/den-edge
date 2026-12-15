@@ -6,6 +6,7 @@ import { EDGE_LIVE_DIR, EDGE_ROOT_LABEL, edgeNames, renderEdgeCompose } from "..
 import type { EdgeConfig } from "../edge/types.js";
 import { writeFileAtomic } from "../shared/atomic-write.js";
 import type { Exec } from "./exec-type.js";
+import { INCLUDE_PREFIX } from "./sources.js";
 
 export const ROUTES_FILE = "routes.yml";
 
@@ -16,14 +17,15 @@ const COPY = [
   "trap 'rm -rf \"$in\"' EXIT",
   'tar -x -C "$in"',
   `[ -f "$in/${ROUTES_FILE}" ]`,
-  `cp "$in/${ROUTES_FILE}" ${EDGE_LIVE_DIR}/${ROUTES_FILE}.tmp`,
-  `mv ${EDGE_LIVE_DIR}/${ROUTES_FILE}.tmp ${EDGE_LIVE_DIR}/${ROUTES_FILE}`,
+  `for f in "$in"/*.yml; do b=$(basename "$f"); cp "$f" ${EDGE_LIVE_DIR}/"$b".tmp; mv ${EDGE_LIVE_DIR}/"$b".tmp ${EDGE_LIVE_DIR}/"$b"; done`,
+  `for f in ${EDGE_LIVE_DIR}/${INCLUDE_PREFIX}*.yml; do [ -e "$f" ] || continue; [ -e "$in/$(basename "$f")" ] || rm -f "$f"; done`,
 ].join("\n");
 
 export interface ProxyInput {
   config: EdgeConfig;
   stateDir: string;
   routes: string;
+  extra?: { name: string; text: string }[];
   networks: string[];
   recreate: boolean;
   exec: Exec;
@@ -61,7 +63,12 @@ export function applyProxy(input: ProxyInput): void {
   if (owner.code === 0 && owner.out !== stateDir)
     throw new EdgeError("name_taken", { host: names.container, owner: owner.out });
 
-  writeFileAtomic(path.join(stateDir, "dynamic", ROUTES_FILE), input.routes, { mode: 0o600 });
+  const dynamic = path.join(stateDir, "dynamic");
+  writeFileAtomic(path.join(dynamic, ROUTES_FILE), input.routes, { mode: 0o600 });
+  const extra = input.extra ?? [];
+  for (const old of fs.readdirSync(dynamic))
+    if (old.startsWith(INCLUDE_PREFIX) && !extra.some((x) => x.name === old)) fs.rmSync(path.join(dynamic, old));
+  for (const { name, text } of extra) writeFileAtomic(path.join(dynamic, name), text, { mode: 0o600 });
   const compose = path.join(stateDir, "compose.yml");
   const applied = path.join(stateDir, "compose.applied.yml");
   const rendered = renderEdgeCompose(config, stateDir);
@@ -80,7 +87,7 @@ export function applyProxy(input: ProxyInput): void {
     if (joined.code !== 0 && !/already exists/i.test(joined.err))
       console.error(`docker network connect ${network}: ${joined.err}`);
   }
-  const tar = spawnSync("tar", ["-cf", "-", "-C", path.join(stateDir, "dynamic"), ROUTES_FILE], {
+  const tar = spawnSync("tar", ["-cf", "-", "-C", dynamic, ROUTES_FILE, ...extra.map((x) => x.name)], {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (tar.status !== 0) throw new Error(`tar: ${String(tar.stderr).trim()}`);
