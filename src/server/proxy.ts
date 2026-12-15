@@ -84,7 +84,7 @@ export function applyProxy(input: ProxyInput): void {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (tar.status !== 0) throw new Error(`tar: ${String(tar.stderr).trim()}`);
-  void COPY;
+  must(["exec", "-i", names.container, "sh", "-c", COPY], { input: tar.stdout });
 }
 
 export function proxyDown(stateDir: string, exec: Exec): void {
