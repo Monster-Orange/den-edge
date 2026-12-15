@@ -23,7 +23,6 @@ jobs:
       - name: adopt and undo an old edge, against real Docker
         env:
           CHECK_OUT: ${{ runner.temp }}/adopt-trial.log
-          TRIAL_BREAK: release
         run: node scripts/adopt-trial.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

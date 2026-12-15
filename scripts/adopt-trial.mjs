@@ -133,11 +133,11 @@ try {
   docker("network", "create", STACK_NET);
   docker("run", "-d", "--name", STACK_CONTAINER, "--network", STACK_NET, "traefik/whoami");
   docker("compose", "-f", path.join(folder, "compose.yml"), "up", "-d");
-  docker("network", "connect", STACK_NET, EDGE);
   syncLive();
   const before = containerId();
   check("the old edge serves the stack over HTTPS", await serves(HOST, "Hostname"));
 
+  fs.copyFileSync(path.join(folder, "compose.yml"), path.join(dir, "compose.old.yml"));
   const result = await adopt({ folder, stateDir: base, settingsFile, exec: sh });
   log(`adopt -> ${JSON.stringify(result)}`);
   check("adopt keeps the container", containerId() === before);
@@ -146,7 +146,10 @@ try {
   server = await startServer({ stateDir: folder, settingsFile, version: "trial", name: adoptedOrg(base) });
   const edge = connectEdge({ socket: path.join(folder, "api.sock") });
   log(`server status ${JSON.stringify(await edge.status())}`);
-  check("the server uses the adopted container, not a second one", containerId() === before && !docker("ps", "-a", "--filter", "name=^den-edge$", "-q").out.trim());
+  check("the server starts no second container", !docker("ps", "-a", "--filter", "name=^den-edge$", "-q").out.trim());
+  check("the server's first apply keeps the container", containerId() === before, `${before.slice(0, 12)} -> ${containerId().slice(0, 12)}`);
+  const diff = spawnSync("diff", ["-u", path.join(dir, "compose.old.yml"), path.join(folder, "compose.yml")], { encoding: "utf-8" });
+  log(`compose.yml before and after the server's first apply:\n${diff.stdout}`);
   check("the adopted address answers after the server's first apply", await serves(HOST, "Hostname"));
   check("the stack's network is not a fixed setting of the edge", !fs.readFileSync(path.join(folder, "compose.yml"), "utf-8").includes(`${STACK_NET}:\n    external`));
 
@@ -154,10 +157,11 @@ try {
   await server.refresh();
   check("a released route stops being served", await serves(HOST, "404 page not found", 20));
 
+  const idAfterApply = containerId();
   await server.close();
   server = undefined;
   await undoAdopt({ stateDir: base, settingsFile });
-  check("undo leaves the same container", containerId() === before);
+  check("undo leaves the container it found", containerId() === idAfterApply);
   check("the old edge answers over HTTPS after undo", await serves(HOST, "Hostname"));
   check("undo put back the old compose file", fs.readFileSync(path.join(folder, "compose.yml"), "utf-8") === renderEdgeCompose(config, folder));
 } catch (e) {

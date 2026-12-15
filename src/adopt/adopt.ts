@@ -498,6 +498,7 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
     const { sets, owners } = readStacks(folder, { exec, edgeNetworks: running.spec.networks });
     assertDensKnowMarker(owners);
     const stackNetworks = new Set(sets.flatMap((s) => s.routes.flatMap((r) => ("network" in r.to ? [r.to.network] : []))));
+    stackNetworks.delete(container);
     const derived = derive(running, container, folder, stackNetworks);
 
     const kept = backUp(folder, settingsFile);
