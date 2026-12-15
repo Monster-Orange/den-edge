@@ -42,7 +42,7 @@ const den = (name: string) => ({ label: name, root: `/srv/${name}`, names: [name
 const routeFile = (owner: string, hosts: string[]) =>
   `version: 1\nowner: ${owner}\nroutes:\n${hosts.map((h) => `  - host: ${h}\n    to: { port: 3000 }`).join("\n")}\n`;
 const hostsServed = (): string[] =>
-  Object.values((yaml.parse(docker.synced).http.routers ?? {}) as Record<string, { rule: string }>).map((r) => r.rule);
+  Object.values((yaml.parse(docker.synced).http?.routers ?? {}) as Record<string, { rule: string }>).map((r) => r.rule);
 const served = (host: string) => hostsServed().includes(`Host(\`${host}\`)`);
 const rejected = async (edge: ReturnType<typeof connectEdge>) => (await edge.status()).rejected ?? [];
 
