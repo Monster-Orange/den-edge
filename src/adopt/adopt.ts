@@ -24,7 +24,12 @@ export class AdoptError extends Error {
     readonly code: AdoptCode,
     readonly detail: string[] = [],
   ) {
-    super(`${code}${detail.length ? `: ${detail.join(", ")}` : ""}`);
+    super(
+      `${code}${detail.length ? `: ${detail.join(", ")}` : ""}` +
+        (detail.includes("access_log")
+          ? " (the server does not support access_log yet, see https://github.com/Monster-Orange/den-edge/issues/7; nothing was changed)"
+          : ""),
+    );
   }
 }
 
