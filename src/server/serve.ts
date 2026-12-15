@@ -43,6 +43,7 @@ function applyAll(
   options: ServerOptions & { exec: Exec },
   recreate: boolean,
   extra: IncludedFile[],
+  keep: string[],
 ): void {
   const routes = registry.routes();
   const known = registry.domains();
@@ -100,6 +101,7 @@ function applyAll(
     }),
     networks: [...new Set(routes.flatMap((r) => ("network" in r.to ? [r.to.network] : [])))],
     extra,
+    keep,
     recreate,
     exec: options.exec,
   });
@@ -120,8 +122,8 @@ export async function startServer(options: ServerOptions) {
     });
     const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
     let rejected: Rejected[] = [];
-    let includedFiles: IncludedFile[] = [];
     let docker = true;
+    let problem: { code: string; network?: string; host?: string } | undefined;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
     const apply = (): Promise<void> => {
@@ -130,12 +132,15 @@ export async function startServer(options: ServerOptions) {
           const fromFiles = await syncRoutesDir(registry, routesDir);
           const included = readIncludes(settings.include, registry);
           rejected = [...fromFiles, ...included.rejected];
-          if (!included.incomplete) includedFiles = included.files;
-          applyAll(settings, registry, { ...options, exec }, recreate, includedFiles);
+          applyAll(settings, registry, { ...options, exec }, recreate, included.files, included.keep);
           docker = true;
+          problem = undefined;
           recreate = false;
         } catch (e) {
           docker = !(e instanceof EdgeError && e.code === "docker_down");
+          problem = e instanceof EdgeError
+              ? { code: e.code, ...(e.host ? { [e.code === "network_missing" ? "network" : "host"]: e.host } : {}) }
+              : undefined;
           if (e instanceof EdgeError && e.code === "cert_failed") recreate = false;
           throw e;
         }
@@ -155,6 +160,7 @@ export async function startServer(options: ServerOptions) {
         https: registry.domains().length === 0 || registry.domains().some((d) => d.tls.strategy !== "none"),
         publish: settings.publish,
         docker,
+        ...(problem ? { problem } : {}),
         rejected,
       }),
     });

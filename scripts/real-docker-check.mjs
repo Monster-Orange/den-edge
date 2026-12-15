@@ -90,6 +90,7 @@ const serve = async (port, text) => {
 };
 
 let server;
+let stackCreated = false;
 const services = [];
 try {
   log(`state folder ${stateDir}`);
@@ -109,6 +110,15 @@ try {
   services.push(await serve(RAW_PORT, "hello from the raw file"));
   await get("raw.acme.localhost", "hello from the raw file");
   log("step: a raw proxy file from an include folder is served");
+
+  const stackNet = `${NAME}-stack`;
+  docker("network", "create", stackNet);
+  stackCreated = true;
+  const started = docker("run", "-d", "--name", `${NAME}-app`, "--network", stackNet, "hashicorp/http-echo:1.0", "-text=hello from a container");
+  if (started.code !== 0) fail(`the test container did not start: ${started.err}`);
+  await edge.putRoutes("check", "stack", [{ host: "stack.acme.localhost", to: { container: `${NAME}-app`, port: 5678, network: stackNet } }], first.token);
+  await get("stack.acme.localhost", "hello from a container\n");
+  log("step: a route to a container on another network is served");
 
   const ports = docker("port", `${NAME}-edge`).out;
   if (!ports.includes(String(HTTP)) || !ports.includes(String(HTTPS))) fail("the proxy does not publish the check ports");
@@ -154,6 +164,11 @@ try {
   if (process.exitCode) {
     docker("logs", "--tail", "100", `${NAME}-edge`);
     proxyDown(stateDir, sh);
+  }
+  if (stackCreated) {
+    sh("docker", ["rm", "-f", `${NAME}-app`]);
+    sh("docker", ["network", "disconnect", `${NAME}-stack`, `${NAME}-edge`]);
+    sh("docker", ["network", "rm", `${NAME}-stack`]);
   }
   sh("docker", ["network", "rm", `${NAME}-edge`]);
   if (!logFile.startsWith(dir)) fs.rmSync(dir, { recursive: true, force: true });
