@@ -12,10 +12,12 @@ import type { Exec } from "./exec-type.js";
 import { acquireLock } from "./lock.js";
 import { applyProxy } from "./proxy.js";
 import { readSettings, type Settings } from "./settings.js";
+import { readIncludes, syncRoutesDir, type IncludedFile, type Rejected } from "./sources.js";
 
 export interface ServerOptions {
   stateDir: string;
   settingsFile: string;
+  routesDir?: string;
   version: string;
   name?: string;
   exec?: Exec;
@@ -40,6 +42,7 @@ function applyAll(
   registry: Registry,
   options: ServerOptions & { exec: Exec },
   recreate: boolean,
+  extra: IncludedFile[],
 ): void {
   const routes = registry.routes();
   const known = registry.domains();
@@ -76,7 +79,7 @@ function applyAll(
     tls: https ? { strategy: "mkcert", ca: null } : { strategy: "none" },
     tlsFrom: "explicit",
     httpsRedirect: true,
-    dockerLabels: null,
+    dockerLabels: settings.dockerLabels,
     include: null,
     mounts: settings.mounts,
     networks: settings.networks,
@@ -96,6 +99,7 @@ function applyAll(
       upstreamIdleSeconds: settings.upstreamIdleSeconds,
     }),
     networks: [...new Set(routes.flatMap((r) => ("network" in r.to ? [r.to.network] : [])))],
+    extra,
     recreate,
     exec: options.exec,
   });
@@ -114,13 +118,18 @@ export async function startServer(options: ServerOptions) {
       domains: settings.domains,
       inUse: options.inUse,
     });
+    const routesDir = options.routesDir ?? path.join(path.dirname(options.settingsFile), "routes.d");
+    let rejected: Rejected[] = [];
     let docker = true;
     let recreate = true;
     let queue: Promise<unknown> = Promise.resolve();
     const apply = (): Promise<void> => {
-      const run = queue.then(() => {
+      const run = queue.then(async () => {
         try {
-          applyAll(settings, registry, { ...options, exec }, recreate);
+          const fromFiles = await syncRoutesDir(registry, routesDir);
+          const included = readIncludes(settings.include, registry);
+          rejected = [...fromFiles, ...included.rejected];
+          applyAll(settings, registry, { ...options, exec }, recreate, included.files);
           docker = true;
           recreate = false;
         } catch (e) {
@@ -144,6 +153,7 @@ export async function startServer(options: ServerOptions) {
         https: registry.domains().length === 0 || registry.domains().some((d) => d.tls.strategy !== "none"),
         publish: settings.publish,
         docker,
+        rejected,
       }),
     });
     await listenApi(api, path.join(options.stateDir, "api.sock"));
