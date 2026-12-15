@@ -405,3 +405,62 @@ describe("route files the importer does not understand", () => {
     expect(await codeOf(() => adopt(input(m)))).toBe("bad_file");
   });
 });
+
+describe("the certificates folder", () => {
+  const certs = (m: Machine): string => path.join(m.folder, "certs");
+
+  it("is the same folder after undo, with its old files back", async () => {
+    const m = fresh();
+    const inode = fs.statSync(certs(m)).ino;
+    await adopt(input(m));
+    fs.writeFileSync(path.join(certs(m), "edge.pem"), "changed by the server");
+    fs.writeFileSync(path.join(certs(m), "new.pem"), "made by the server");
+    await undoAdopt({ stateDir: m.stateDir, settingsFile: m.settingsFile });
+    expect(fs.statSync(certs(m)).ino).toBe(inode);
+    expect(fs.readFileSync(path.join(certs(m), "edge.pem"), "utf-8")).toBe("cert");
+    expect(fs.existsSync(path.join(certs(m), "new.pem"))).toBe(false);
+  });
+
+  it("is the same folder after an adopt that fails while writing", async () => {
+    const m = fresh();
+    const taken = {
+      version: 1,
+      owners: {},
+      dens: {},
+      sets: { other: { set: [{ host: "web.shop.acme.localhost", to: { port: 1 } }] } },
+      domains: {},
+    };
+    fs.writeFileSync(path.join(m.folder, "registry.json"), JSON.stringify(taken));
+    const inode = fs.statSync(certs(m)).ino;
+    const before = snapshot(m.root);
+    expect(await codeOf(() => adopt(input(m)))).toBe("name_taken");
+    expect(fs.statSync(certs(m)).ino).toBe(inode);
+    expect(snapshot(m.root)).toEqual(before);
+  });
+});
+
+describe("the networks of the stacks", () => {
+  const networksOf = (m: Machine): string[] => readSettings(m.settingsFile).networks;
+
+  it("are not saved as settings of the edge", async () => {
+    const m = fresh({ headerNetworks: ["shop_net"], edgeExtraNetworks: ["shop_net"] });
+    await adopt(input(m));
+    expect(networksOf(m)).toEqual([]);
+  });
+
+  it("leave the edge's other networks in place", async () => {
+    const m = fresh({ headerNetworks: ["shop_net"], edgeExtraNetworks: ["shop_net", "keep_net"] });
+    await adopt(input(m));
+    expect(networksOf(m)).toEqual(["keep_net"]);
+  });
+});
+
+describe("a pointer without a marker", () => {
+  it("makes adoptedOrg stop with an error, and answers nothing when there is no pointer", async () => {
+    const m = fresh();
+    expect(adoptedOrg(m.stateDir)).toBeUndefined();
+    await adopt(input(m));
+    fs.rmSync(path.join(m.folder, "den-edge-adopted.json"));
+    expect(() => adoptedOrg(m.stateDir)).toThrow(AdoptError);
+  });
+});

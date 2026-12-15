@@ -18,6 +18,7 @@ export interface FixtureOptions {
   headerNetworks?: string[];
   containerNetworks?: string[];
   label?: string;
+  edgeExtraNetworks?: string[];
 }
 
 export interface Machine {
@@ -62,7 +63,7 @@ const edgeConfig = (folder: string, o: FixtureOptions): EdgeConfig => ({
   dockerLabels: o.dockerLabels ? { network: "apps" } : null,
   include: null,
   mounts: o.extraMount ? { "/srv/data": "/data" } : {},
-  networks: [],
+  networks: o.edgeExtraNetworks ?? [],
   args: o.extraArg ? ["--log.format=json"] : [],
   proxyProtocolTrustedIps: o.proxyIps,
   upstreamIdleSeconds: o.idleSeconds,
