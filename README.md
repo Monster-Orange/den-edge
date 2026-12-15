@@ -22,6 +22,8 @@ den-edge release <host|id>
 den-edge trust     # install the local certificate authority
 den-edge down      # stop and remove the service
 den-edge serve     # run in the foreground
+den-edge --version  # print the version
+den-edge --help     # print the usage
 ```
 
 
