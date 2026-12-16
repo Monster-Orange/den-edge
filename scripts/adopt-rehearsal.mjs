@@ -195,9 +195,7 @@ try {
   await edge.putRoutes(SHOP.owner, SHOP.stack, routesOf(SHOP, [SHOP.host, EXTRA]), tokens[SHOP.owner]);
   check("a route added after the takeover is served", await serves(EXTRA, "Hostname"));
 
-  await edge.deleteRoutes(BLOG.owner, BLOG.stack, tokens[BLOG.owner]);
-  fs.rmSync(path.join(folder, "dynamic", "stack-blog.yml"), { force: true });
-  fs.rmSync(path.join(folder, "claims", "blog.json"), { force: true });
+  log("planted fault: the stack is not taken down");
   check("a stack taken down stops being served", await stopsServing(BLOG.host, "Hostname"));
   check("the other stack and its added route still answer", (await serves(SHOP.host, "Hostname")) && (await serves(EXTRA, "Hostname")));
 
