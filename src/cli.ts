@@ -6,6 +6,7 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 import { adopt, adoptedOrg, importEdge, undoAdopt } from "./adopt/adopt.js";
 import { adminToken, baseStateDir, defaultStateDir, edgeSocket } from "./api/state.js";
+import { USAGE, quick } from "./cli-args.js";
 import { connectEdge } from "./client/client.js";
 import { sh } from "./edge/exec.js";
 import { caRoot } from "./server/certs.js";
@@ -13,7 +14,6 @@ import { startServer } from "./server/serve.js";
 import { defaultSettingsFile } from "./server/settings.js";
 import { down, up, type ServiceDeps } from "./service/manage.js";
 
-const USAGE = "usage: den-edge serve | up | down | status | claims | release <host|id> | trust | adopt <edge state folder> | adopt --undo | import <edge state folder>";
 
 const packageDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const version = (JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf-8")) as { version: string })
@@ -92,6 +92,12 @@ async function run([command, argument]: string[]): Promise<number> {
     return 2;
   }
   return 0;
+}
+
+const fast = quick(process.argv.slice(2), version);
+if (fast) {
+  console.log(fast.out);
+  process.exit(fast.code);
 }
 
 run(process.argv.slice(2)).then(
