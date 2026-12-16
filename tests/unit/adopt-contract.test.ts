@@ -126,6 +126,18 @@ describe("an imported folder", () => {
     expect(fs.existsSync(markerOf(a.folder))).toBe(false);
   });
 
+  it("keeps a mark that names another edge when this edge is undone", async () => {
+    const a = fresh();
+    await adopt(input(a));
+    const other = second();
+    await importEdge({ ...input(a), folder: other.folder, exec: other.exec });
+    const theirs = JSON.stringify({ api: 1, importedInto: path.join(a.root, "another-edge") });
+    fs.writeFileSync(markerOf(other.folder), theirs);
+    await undoAdopt(input(a));
+    expect(fs.readFileSync(markerOf(other.folder), "utf-8")).toBe(theirs);
+    expect(fs.existsSync(markerOf(a.folder))).toBe(false);
+  });
+
   it("holds its own lock while it is imported", async () => {
     const a = fresh();
     await adopt(input(a));
