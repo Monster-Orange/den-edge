@@ -4,7 +4,8 @@ import { createRequire } from "module";
 import * as os from "os";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import { adminToken, defaultStateDir, edgeSocket } from "./api/state.js";
+import { adopt, adoptedOrg, importEdge, undoAdopt } from "./adopt/adopt.js";
+import { adminToken, baseStateDir, defaultStateDir, edgeSocket } from "./api/state.js";
 import { USAGE, quick } from "./cli-args.js";
 import { connectEdge } from "./client/client.js";
 import { sh } from "./edge/exec.js";
@@ -49,6 +50,7 @@ async function serve(): Promise<void> {
     stateDir: defaultStateDir(),
     settingsFile: defaultSettingsFile(),
     version,
+    name: adoptedOrg(baseStateDir()),
     reconcileMs: 30_000,
     onShutdown: () => stop(),
   });
@@ -69,6 +71,18 @@ async function run([command, argument]: string[]): Promise<number> {
     const claimed = (await client().claims()).some((c) => c.host === argument);
     if (claimed) await client().releaseClaim(argument, admin());
     else await client().release(argument, admin());
+  } else if (command === "adopt" || command === "import") {
+    const where = { stateDir: baseStateDir(), settingsFile: defaultSettingsFile() };
+    if (command === "adopt" && argument === "--undo") await undoAdopt(where);
+    else if (!argument) {
+      console.error(USAGE);
+      return 2;
+    } else {
+      const input = { ...where, folder: path.resolve(argument), exec: sh };
+      const r = await (command === "adopt" ? adopt(input) : importEdge(input));
+      console.log(`${command} ${r.container}: ${r.claims} claims`);
+      for (const d of r.dropped) console.log(`dropped ${d.stack}: its owner ${d.owner} is gone (${d.root})`);
+    }
   } else if (command === "trust") {
     const root = caRoot(defaultStateDir());
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });

@@ -1,5 +1,5 @@
 export const USAGE =
-  "usage: den-edge serve | up | down | status | claims | release <host|id> | trust | --version | --help";
+  "usage: den-edge serve | up | down | status | claims | release <host|id> | trust | adopt <edge state folder> | adopt --undo | import <edge state folder> | --version | --help";
 
 export function quick(args: string[], version: string): { out: string; code: number } | null {
   const [command] = args;
