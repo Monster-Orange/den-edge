@@ -14,7 +14,8 @@ import { acquireLock } from "./lock.js";
 import { FolderBusy, withFolderLock } from "./folder-lock.js";
 import { MARKER_FILE } from "../adopt/adopt.js";
 import { applyProxy } from "./proxy.js";
-import { readSettings, type Settings } from "./settings.js";
+import { edgeNames } from "../edge/render.js";
+import { orgOfContainer, readSettings, SettingsError, type Settings } from "./settings.js";
 import { readIncludes, syncRoutesDir, type IncludedFile, type Rejected } from "./sources.js";
 
 export interface ServerOptions {
@@ -38,6 +39,11 @@ function domainFor(domains: Domain[], host: string): Domain | undefined {
     .flatMap((domain) => zonesOf(domain).map((zone) => ({ zone, domain })))
     .filter(({ zone }) => within(host, zone))
     .sort((a, b) => b.zone.length - a.zone.length)[0]?.domain;
+}
+
+function orgOf(options: { name?: string }, settings: Settings): string {
+  if (settings.container) return orgOfContainer(settings.container);
+  return options.name ?? "den";
 }
 
 function applyAll(
@@ -71,7 +77,7 @@ function applyAll(
   }
   const https = domains.length === 0 || domains.some((d) => d.tls.strategy !== "none");
   const config: EdgeConfig = {
-    org: options.name ?? "den",
+    org: orgOf(options, settings),
     domain: "localhost",
     aliases: [],
     image: settings.image,
@@ -115,6 +121,8 @@ export async function startServer(options: ServerOptions) {
   const release = acquireLock(options.stateDir, options.version);
   try {
     const settings = readSettings(options.settingsFile);
+    if (settings.container && options.name !== undefined && edgeNames(options.name).container !== settings.container)
+      throw new SettingsError("container", options.settingsFile);
     const exec = options.exec ?? sh;
     const registry = openRegistry({
       stateDir: options.stateDir,
@@ -168,7 +176,7 @@ export async function startServer(options: ServerOptions) {
       shutdown: options.onShutdown,
       status: () => ({
         version: options.version,
-        container: `${options.name ?? "den"}-edge`,
+        container: edgeNames(orgOf(options, settings)).container,
         stateDir: options.stateDir,
         https: registry.domains().length === 0 || registry.domains().some((d) => d.tls.strategy !== "none"),
         publish: settings.publish,
