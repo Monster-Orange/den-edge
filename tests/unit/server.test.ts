@@ -49,6 +49,12 @@ const routerFor = (host: string) =>
 describe("settings", () => {
   const write = (text: string) => fs.writeFileSync(path.join(dir, "config.yml"), text);
 
+  it("takes a name for its proxy container, with no default set in the settings", () => {
+    expect(readSettings(path.join(dir, "config.yml")).container).toBeUndefined();
+    write("container: second-edge\n");
+    expect(readSettings(path.join(dir, "config.yml")).container).toBe("second-edge");
+  });
+
   it("needs no file", () => {
     expect(readSettings(path.join(dir, "config.yml"))).toMatchObject({
       publish: true,
@@ -88,6 +94,12 @@ describe("settings", () => {
     ["include: [1]", "include"],
     ["docker_labels: {}", "docker_labels"],
     ["docker_labels: { network: '' }", "docker_labels"],
+    ["container: ''", "container"],
+    ["container: 7", "container"],
+    ["container: Second-edge", "container"],
+    ["container: second", "container"],
+    ["container: 'a b-edge'", "container"],
+    ["container: -edge", "container"],
     ["access_log: true", "access_log"],
   ])("refuses %s, naming the key", (text, key) => {
     write(text);
@@ -285,6 +297,32 @@ describe("the server", () => {
     docker.running = false;
     await server.refresh();
     expect(ups()).toBe(2);
+  });
+
+  it("a second edge with its own container name never touches the first one's container", async () => {
+    fs.writeFileSync(path.join(dir, "config.yml"), "container: second-edge\n");
+    docker.running = true;
+    docker.label = dir;
+    const { edge } = await start();
+    const r = await edge.register("d1", den("one"));
+    expect(r.applied).toBe(true);
+    const compose = yaml.parse(fs.readFileSync(path.join(dir, "compose.yml"), "utf-8"));
+    expect(compose.services.edge.container_name).toBe("second-edge");
+    const named = docker.calls.flat().filter((a) => /(^|-)edge(-|$)/.test(a) && !a.includes("/"));
+    expect(named).toContain("second-edge");
+    expect(named).not.toContain("den-edge");
+    expect((await edge.status()).container).toBe("second-edge");
+  });
+
+  it("refuses to start when the setting and the adopted name disagree", async () => {
+    fs.writeFileSync(path.join(dir, "config.yml"), "container: second-edge\n");
+    await expect(start({ name: "acme" })).rejects.toMatchObject({ key: "container" });
+  });
+
+  it("an adopted name and the same setting agree", async () => {
+    fs.writeFileSync(path.join(dir, "config.yml"), "container: acme-edge\n");
+    const { edge } = await start({ name: "acme" });
+    expect((await edge.status()).container).toBe("acme-edge");
   });
 
   it("leaves a proxy that another folder owns alone", async () => {

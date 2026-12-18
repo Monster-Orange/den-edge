@@ -32,6 +32,7 @@ export interface Settings {
   publishAddresses?: string[];
   proxyProtocolTrustedIps?: string[];
   upstreamIdleSeconds?: number;
+  container?: string;
 }
 
 export const defaultSettingsFile = (): string =>
@@ -96,7 +97,8 @@ export function readSettings(file: string): Settings {
       settings.mounts = Object.fromEntries(
         Object.entries(value).map(([from, to]) => [home(from) as string, to as string]),
       );
-    } else if (key === "publish_addresses") settings.publishAddresses = parsePublishAddresses(value);
+    } else if (key === "container") settings.container = containerName(value) ?? bad(key);
+    else if (key === "publish_addresses") settings.publishAddresses = parsePublishAddresses(value);
     else if (key === "proxy_protocol") {
       if (!isObject(value) || !strings(value.trusted_ips)) return bad(key);
       settings.proxyProtocolTrustedIps = value.trusted_ips;
@@ -106,6 +108,14 @@ export function readSettings(file: string): Settings {
   }
   return settings;
 }
+
+const CONTAINER_NAME = /^[a-z0-9][a-z0-9-]*-edge$/;
+
+function containerName(value: unknown): string | null {
+  return typeof value === "string" && CONTAINER_NAME.test(value) ? value : null;
+}
+
+export const orgOfContainer = (container: string): string => container.slice(0, -"-edge".length);
 
 function domains(value: unknown): Domain[] | null {
   if (!Array.isArray(value)) return null;

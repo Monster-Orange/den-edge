@@ -50,7 +50,10 @@ include: []                   # folders of raw Traefik files
 networks: []                  # Docker networks the proxy joins; each must exist
 # docker_labels: { network: apps-network }   # turns the Docker provider on; the network must exist
 image: traefik:v3.7.17
+container: den-edge          # the proxy container's name; must end in -edge
 ```
+
+`container` names the proxy container and the Docker network, project and socket proxy built from it (`<name>-edge`, `<name>-edge-live`, `<name>-edge-docker`). To run a second edge on one machine, give it its own home folder and its own `container`, ports and port pool: it then never touches the first edge's container. A server that adopted an edge under another name refuses to start when `container` disagrees with it.
 
 The settings file is read when the server starts: after changing it, restart the service (`den-edge down`, then `den-edge up`). A setting the server does not know is refused with its name. A network in `networks` or `docker_labels` that does not exist stops the proxy from starting and the error is `network_missing`, naming it. `access_log` is not supported yet (see the issues).
 
