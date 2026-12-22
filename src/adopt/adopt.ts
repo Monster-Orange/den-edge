@@ -341,13 +341,32 @@ function networksOfGone(files: Found[], dead: Map<string, Dropped>, ctx: StackCo
   return [...named, ...headed];
 }
 
-function claimOf(claimed: Map<string, Owner>, project: string, file: string): { stack: string; own: Owner } | undefined {
-  const holding = [...claimed]
-    .filter(([stack]) => project === stack || project.startsWith(`${stack}-`))
-    .sort(([a], [b]) => b.length - a.length);
-  if (new Set(holding.map(([, own]) => own.id)).size > 1) return bad(file);
-  const [first] = holding;
-  return first && { stack: first[0], own: first[1] };
+function namesStack(text: string, stack: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(text);
+  } catch {
+    return false;
+  }
+  const http = isObject(parsed) && isObject(parsed.http) ? parsed.http : {};
+  const routers = Object.entries(isObject(http.routers) ? http.routers : {});
+  const prefix = `stack-${stack}-`;
+  return (
+    routers.length > 0 &&
+    routers.every(([name, router]) => {
+      if (!name.startsWith(prefix) || !isObject(router) || typeof router.rule !== "string") return false;
+      const own = `${name.slice(prefix.length)}.${stack}.`.toLowerCase();
+      const hosts = [...router.rule.matchAll(/Host\(`([^`]+)`\)/g)].map((m) => m[1]!.toLowerCase());
+      return hosts.length > 0 && hosts.every((h) => h.startsWith(own));
+    })
+  );
+}
+
+function claimOf(claimed: Map<string, Owner>, project: string, text: string): { stack: string; own: Owner } | undefined {
+  const found = [...claimed].find(
+    ([stack]) => (project === stack || project.startsWith(`${stack}-`)) && namesStack(text, stack),
+  );
+  return found && { stack: found[0], own: found[1] };
 }
 
 async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
@@ -378,7 +397,7 @@ async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
       }
     }
     const project = match[1]!;
-    const stack = (head ? named : claimOf(claimed, project, file)?.stack) ?? project;
+    const stack = (head ? named : claimOf(claimed, project, text)?.stack) ?? project;
     files.push({ project, stack, file, text, ...(head ? { head } : {}) });
   }
   const dead = await deadStacks(claimed, files, ctx.exec);
@@ -387,7 +406,7 @@ async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
   for (const { project, stack, file, text, head } of files) {
     if (dead.has(stack)) continue;
     if (head) owners.push(head);
-    const own = head ?? claimOf(claimed, project, file)?.own ?? bad(file);
+    const own = head ?? claimOf(claimed, project, text)?.own ?? bad(file);
     sets.push({ owner: own.id, set: project, routes: routesOf(text, file, own, ctx) });
   }
   return {
