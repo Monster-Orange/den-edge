@@ -248,6 +248,7 @@ function routesOf(text: string, file: string, own: Owner, ctx: StackContext): Ro
 }
 
 interface Found {
+  project: string;
   stack: string;
   file: string;
   text: string;
@@ -340,6 +341,34 @@ function networksOfGone(files: Found[], dead: Map<string, Dropped>, ctx: StackCo
   return [...named, ...headed];
 }
 
+function namesStack(text: string, stack: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(text);
+  } catch {
+    return false;
+  }
+  const http = isObject(parsed) && isObject(parsed.http) ? parsed.http : {};
+  const routers = Object.entries(isObject(http.routers) ? http.routers : {});
+  const prefix = `stack-${stack}-`;
+  return (
+    routers.length > 0 &&
+    routers.every(([name, router]) => {
+      if (!name.startsWith(prefix) || !isObject(router) || typeof router.rule !== "string") return false;
+      const own = `${name.slice(prefix.length)}.${stack}.`.toLowerCase();
+      const hosts = [...router.rule.matchAll(/Host\(`([^`]+)`\)/g)].map((m) => m[1]!.toLowerCase());
+      return hosts.length > 0 && hosts.every((h) => h.startsWith(own));
+    })
+  );
+}
+
+function claimOf(claimed: Map<string, Owner>, project: string, text: string): { stack: string; own: Owner } | undefined {
+  const found = [...claimed].find(
+    ([stack]) => (project === stack || project.startsWith(`${stack}-`)) && namesStack(text, stack),
+  );
+  return found && { stack: found[0], own: found[1] };
+}
+
 async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
   const claimed = new Map<string, Owner>();
   const claimsDir = path.join(folder, "claims");
@@ -356,24 +385,29 @@ async function readStacks(folder: string, ctx: StackContext): Promise<Stacks> {
     const file = path.join(dynamic, name);
     const text = fs.readFileSync(file, "utf-8");
     let head: Owner | undefined;
+    let named: string | undefined;
     if (text.startsWith(HEADER)) {
       try {
-        head = owner(JSON.parse(text.split("\n", 1)[0]!.slice(HEADER.length)), file);
+        const header: unknown = JSON.parse(text.split("\n", 1)[0]!.slice(HEADER.length));
+        head = owner(header, file);
+        if (isObject(header) && typeof header.stack === "string") named = header.stack;
       } catch (e) {
         if (e instanceof AdoptError) throw e;
         return bad(file);
       }
     }
-    files.push({ stack: match[1]!, file, text, ...(head ? { head } : {}) });
+    const project = match[1]!;
+    const stack = (head ? named : claimOf(claimed, project, text)?.stack) ?? project;
+    files.push({ project, stack, file, text, ...(head ? { head } : {}) });
   }
   const dead = await deadStacks(claimed, files, ctx.exec);
   const owners = [...claimed].filter(([stack]) => !dead.has(stack)).map(([, own]) => own);
   const sets: StackSet[] = [];
-  for (const { stack, file, text, head } of files) {
+  for (const { project, stack, file, text, head } of files) {
     if (dead.has(stack)) continue;
     if (head) owners.push(head);
-    const own = head ?? claimed.get(stack) ?? bad(file);
-    sets.push({ owner: own.id, set: stack, routes: routesOf(text, file, own, ctx) });
+    const own = head ?? claimOf(claimed, project, text)?.own ?? bad(file);
+    sets.push({ owner: own.id, set: project, routes: routesOf(text, file, own, ctx) });
   }
   return {
     sets,
