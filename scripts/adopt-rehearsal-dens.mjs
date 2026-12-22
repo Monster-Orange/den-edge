@@ -241,14 +241,6 @@ try {
   }
   let adopted = edgeCli("adopt", fs.realpathSync(folder));
   check("adopt takes over the folder as the Dens wrote it", adopted.code === 0, adopted.out.trim().slice(0, 200));
-  if (adopted.code !== 0 && DRY_RUN) {
-    log("DRY RUN ONLY: naming each claim after its route file, to find script bugs further on");
-    for (const stack of ["shop", "blog"]) {
-      const claim = path.join(folder, "claims", `${stack}.json`);
-      if (fs.existsSync(claim)) fs.copyFileSync(claim, path.join(folder, "claims", `${stack}-main.json`));
-    }
-    adopted = edgeCli("adopt", fs.realpathSync(folder));
-  }
   if (DRY_RUN && adopted.out.includes("den_too_old")) {
     log("DRY RUN ONLY: adding the marker a Den with PR 3050 writes (edgeMarker: 1), to find script bugs further on");
     for (const [file, text] of snapshot()) {
