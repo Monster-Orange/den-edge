@@ -249,6 +249,18 @@ try {
     }
     adopted = edgeCli("adopt", fs.realpathSync(folder));
   }
+  if (DRY_RUN && adopted.out.includes("den_too_old")) {
+    log("DRY RUN ONLY: adding the marker a Den with PR 3050 writes (edgeMarker: 1), to find script bugs further on");
+    for (const [file, text] of snapshot()) {
+      const full = path.join(folder, file);
+      const mark = (json) => JSON.stringify({ ...JSON.parse(json), edgeMarker: 1 });
+      if (file.startsWith("claims/") && file !== "claims/ghost.json") write(full, mark(text.toString()));
+      const [first, ...rest] = text.toString().split("\n");
+      if (file.startsWith("dynamic/") && first.startsWith("# den-claim: "))
+        write(full, ["# den-claim: " + mark(first.slice("# den-claim: ".length)), ...rest].join("\n"));
+    }
+    adopted = edgeCli("adopt", fs.realpathSync(folder));
+  }
   if (adopted.code !== 0) throw new Error("adopt failed");
   check("adopt keeps the container", containerId() === before);
   check("adopt names the claim of the Den that is gone", adopted.out.includes("ghost"));
