@@ -236,7 +236,19 @@ try {
 `,
   );
 
-  const adopted = edgeCli("adopt", fs.realpathSync(folder));
+  for (const [file, text] of snapshot()) {
+    if (file.startsWith("claims/") || file.startsWith("dynamic/stack-")) log(`--- ${file}\n${text}`);
+  }
+  let adopted = edgeCli("adopt", fs.realpathSync(folder));
+  check("adopt takes over the folder as the Dens wrote it", adopted.code === 0, adopted.out.trim().slice(0, 200));
+  if (adopted.code !== 0 && DRY_RUN) {
+    log("DRY RUN ONLY: naming each claim after its route file, to find script bugs further on");
+    for (const stack of ["shop", "blog"]) {
+      const claim = path.join(folder, "claims", `${stack}.json`);
+      if (fs.existsSync(claim)) fs.copyFileSync(claim, path.join(folder, "claims", `${stack}-main.json`));
+    }
+    adopted = edgeCli("adopt", fs.realpathSync(folder));
+  }
   if (adopted.code !== 0) throw new Error("adopt failed");
   check("adopt keeps the container", containerId() === before);
   check("adopt names the claim of the Den that is gone", adopted.out.includes("ghost"));
