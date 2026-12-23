@@ -47,6 +47,8 @@ den-edge --help     # print the usage
      server: off
    ```
 
+   If you skip this step, the lease stays in force: `stack up` refuses, Den doesn't trust requests through its own edge, and everyone has to sign in, every time.
+
 3. Restart Den's web server, then start its edge. Do it in this order, because the restart can move Den to another port and the edge has to be told:
 
    ```
