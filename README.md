@@ -29,6 +29,8 @@ den-edge --help     # print the usage
 
 ## Undo a takeover
 
+**People may need to sign in again:** Den's sign-in cookie is named after its web port, and the undo can move Den to another port.
+
 `den-edge adopt <edge state folder>` takes over an edge that Den was running. Undoing it puts that folder and den-edge's settings file back as they were before the takeover, so Den can run the edge again.
 
 1. Stop den-edge and its proxy, then put Den's files back:
@@ -51,8 +53,6 @@ den-edge --help     # print the usage
    den web restart
    den edge up
    ```
-
-   People sign in again.
 
 From `den-edge down` until `den edge up` finishes, no host name behind the edge answers. Run the steps one after the other.
 
