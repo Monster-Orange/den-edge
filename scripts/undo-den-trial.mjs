@@ -183,9 +183,8 @@ async function edgeSignIn(d, local, port) {
 }
 
 function webUp(d, action) {
-  const r = must(d, "web", action, "--no-open", "--json");
-  const line = r.stdout.trim().split("\n").pop();
-  return JSON.parse(line).port;
+  must(d, "web", action, "--no-open");
+  return JSON.parse(fs.readFileSync(path.join(d.state, "web.json"), "utf-8")).port;
 }
 
 async function stackServes(d, port) {
@@ -302,3 +301,4 @@ try {
   sh("journalctl", ["--user", "-n", "80", "--no-pager"]);
   sh("docker", ["ps", "-a"]);
 }
+process.exit(process.exitCode ?? 0);
