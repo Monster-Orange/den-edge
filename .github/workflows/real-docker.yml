@@ -6,7 +6,7 @@ permissions:
 jobs:
   real-docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -24,6 +24,10 @@ jobs:
         env:
           CHECK_OUT: ${{ runner.temp }}/adopt-trial.log
         run: node scripts/adopt-trial.mjs
+      - name: rehearse the takeover with two Dens, one restarting, and the undo, against real Docker
+        env:
+          CHECK_OUT: ${{ runner.temp }}/adopt-rehearsal.log
+        run: node scripts/adopt-rehearsal.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -31,4 +35,38 @@ jobs:
           path: |
             ${{ runner.temp }}/real-docker.log
             ${{ runner.temp }}/adopt-trial.log
+            ${{ runner.temp }}/adopt-rehearsal.log
+          if-no-files-found: warn
+  rehearsal-dens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEN_REF: 206f89d09259a28d026afa1e8921231cd223c36d # v0.4.129-dev.1
+      DRY_RUN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Monster-Orange/den
+          ref: ${{ env.DEN_REF }}
+          path: den-build
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y mkcert
+      - run: npm ci && npm run build
+      - run: npm ci && npm run build
+        working-directory: den-build
+      - name: rehearse the takeover with two real Dens
+        env:
+          DEN_BUILD: ${{ github.workspace }}/den-build
+          CHECK_OUT: ${{ runner.temp }}/adopt-rehearsal-dens.log
+        run: node scripts/adopt-rehearsal-dens.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rehearsal-dens-log
+          path: ${{ runner.temp }}/adopt-rehearsal-dens.log
           if-no-files-found: warn
