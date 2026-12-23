@@ -29,7 +29,7 @@ den-edge --help     # print the usage
 
 ## Undo a takeover
 
-**People may need to sign in again:** Den's sign-in cookie is named after its web port, and the undo can move Den to another port.
+**People sign in again only on a Den whose web port changes.** Den's sign-in cookie is named after its web port, and the undo can move a Den back to another port. A Den that keeps its port keeps people signed in.
 
 `den-edge adopt <edge state folder>` takes over an edge that Den was running. Undoing it puts that folder and den-edge's settings file back as they were before the takeover, so Den can run the edge again.
 
