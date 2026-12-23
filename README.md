@@ -27,6 +27,45 @@ den-edge --help     # print the usage
 ```
 
 
+## Undo a takeover
+
+**People sign in again only on a Den whose web port changes.** Den's sign-in cookie is named after its web port, and the undo can move a Den back to another port. A Den that keeps its port keeps people signed in.
+
+`den-edge adopt <edge state folder>` takes over an edge that Den was running. Undoing it puts that folder and den-edge's settings file back as they were before the takeover, so Den can run the edge again.
+
+1. Stop den-edge and its proxy, then put Den's files back:
+
+   ```
+   den-edge down
+   den-edge adopt --undo
+   ```
+
+2. Tell Den to stop using den-edge. A Den that registered with den-edge keeps a lease from it, and while it does, `stack up` refuses and requests through Den's own edge are not believed. In the Den's folder, put this in `config/local/user.yml` (add `server: off` under `edge:` if that block is already there):
+
+   ```yaml
+   edge:
+     server: off
+   ```
+
+   If you skip this step, the lease stays in force: `stack up` refuses, Den doesn't trust requests through its own edge, and everyone has to sign in, every time.
+
+3. Restart Den's web server, then start its edge. Do it in this order, because the restart can move Den to another port and the edge has to be told:
+
+   ```
+   den web restart
+   den edge up
+   ```
+
+From `den-edge down` until `den edge up` finishes, no host name behind the edge answers. Run the steps one after the other.
+
+If your Den has its own command name, use that instead of `den`.
+
+If you added more Dens with `den-edge import <edge state folder>`, the undo gives each of those folders back to its Den too, and den-edge stops serving them. Do steps 2 and 3 for each of those Dens as well. Their host names don't answer until you do.
+
+The undo refuses while the den-edge server is running (`server_running`). Claims made through den-edge after the takeover are not carried back: start those stacks again, each from its own Den.
+
+To take over again later, remove the `server: off` line from each Den.
+
 ## Folders
 
 ```
