@@ -149,6 +149,9 @@ async function loopbackSignIn(d, port) {
     10,
   );
   check(`${d.name}: a person signs in on this machine`, r.status === 303, `${r.status} ${r.text.slice(0, 200)}`);
+  const key = /#[^=]+=(.+)$/.exec(r.headers.location ?? "")?.[1];
+  check(`${d.name}: the sign-in hands this browser its approve key`, !!key);
+  d.approveKey = decodeURIComponent(key);
   return cookieOf(r);
 }
 
@@ -168,7 +171,7 @@ async function edgeSignIn(d, local, port) {
   const me = await session(origin, local);
   const approved = await request(`${origin}/api/web/approve`, {
     method: "POST",
-    headers: { cookie: local, origin, "x-den-csrf": me.json?.csrf ?? "", "content-type": "application/json" },
+    headers: { cookie: local, origin, "x-den-csrf": me.json?.csrf ?? "", "x-den-approve-key": d.approveKey, "content-type": "application/json" },
     body: JSON.stringify({ code: made.json.code }),
   });
   check(`${d.name}: the signed-in person approves it`, approved.json?.ok === true, `${approved.status} ${approved.text.slice(0, 200)}`);
