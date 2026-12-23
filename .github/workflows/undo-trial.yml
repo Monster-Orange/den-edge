@@ -1,0 +1,42 @@
+name: undo-trial
+on:
+  push:
+    branches: [w/2744-undo-trial]
+permissions:
+  contents: read
+jobs:
+  undo-trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        skip_off: ["0"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Monster-Orange/den
+          ref: e2d6c9f7f23819f9cc261152b834eb39f24dda33
+          path: den-checkout
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y mkcert libnss3-tools lsof
+      - run: npm ci && npm run build
+      - run: mv den-checkout "$RUNNER_TEMP/den" && cd "$RUNNER_TEMP/den" && npm ci && (npm run build || true)
+      - name: undo a takeover with two Dens, against real Docker
+        env:
+          CHECK_OUT: ${{ runner.temp }}/undo-trial.log
+          DEN_CHECKOUT: ${{ runner.temp }}/den
+          TRIAL_SKIP_OFF: ${{ matrix.skip_off }}
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          "$DEN_CHECKOUT/node_modules/.bin/tsx" scripts/undo-den-trial.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: undo-trial-log
+          path: ${{ runner.temp }}/undo-trial.log
+          if-no-files-found: warn
