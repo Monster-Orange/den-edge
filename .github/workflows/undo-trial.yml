@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Monster-Orange/den
-          ref: e2d6c9f7f23819f9cc261152b834eb39f24dda33
+          ref: 91f8fc99fa48c1a0badffa7cfb31e03cc964a272
           path: den-checkout
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
