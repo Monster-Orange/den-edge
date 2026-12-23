@@ -185,6 +185,7 @@ async function edgeSignIn(d, local, port) {
   return cookie;
 }
 
+// Not --json: it answers ok:false when the lease moves the port (Monster-Orange/den#3405).
 function webUp(d, action) {
   must(d, "web", action, "--no-open");
   return JSON.parse(fs.readFileSync(path.join(d.state, "web.json"), "utf-8")).port;
@@ -289,6 +290,7 @@ async function main() {
 
 try {
   await main();
+  log("\nNOT COVERED: web up --json when the lease moves the port (Monster-Orange/den#3405); skipping the edge.server step; macOS.");
   log("\nRESULT: pass");
 } catch (e) {
   log(`\nRESULT: fail at step "${step}": ${e instanceof StepFailed ? e.message : e.stack || e.message}`);
