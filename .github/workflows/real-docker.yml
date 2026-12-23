@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      DEN_REF: 29c3435666d67e2a536c8a20077264dfaf6ca84b
+      DEN_REF: 206f89d09259a28d026afa1e8921231cd223c36d # v0.4.129-dev.1
       DRY_RUN: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
