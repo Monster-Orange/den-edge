@@ -39,7 +39,11 @@ den edge up             # Den starts its edge again
 
 From `den-edge down` until `den edge up` finishes, no host name behind the edge answers. Run the three one after the other.
 
-The undo refuses while the den-edge server is running (`server_running`). Claims made through den-edge after the takeover are not carried back: start those stacks again from Den.
+If your Den has its own command name, use that instead of `den`.
+
+If you added more Dens with `den-edge import <edge state folder>`, the undo gives each of those folders back to its Den too, and den-edge stops serving them. Run `den edge up` from each of those Dens as well. Their host names don't answer until you do.
+
+The undo refuses while the den-edge server is running (`server_running`). Claims made through den-edge after the takeover are not carried back: start those stacks again, each from its own Den.
 
 ## Folders
 
