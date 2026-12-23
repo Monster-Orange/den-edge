@@ -27,6 +27,20 @@ den-edge --help     # print the usage
 ```
 
 
+## Undo a takeover
+
+`den-edge adopt <edge state folder>` takes over an edge that Den was running. Undoing it puts that folder and den-edge's settings file back as they were before the takeover, so Den can run the edge again.
+
+```
+den-edge down           # stops den-edge and its proxy
+den-edge adopt --undo   # puts Den's files back
+den edge up             # Den starts its edge again
+```
+
+From `den-edge down` until `den edge up` finishes, no host name behind the edge answers. Run the three one after the other.
+
+The undo refuses while the den-edge server is running (`server_running`). Claims made through den-edge after the takeover are not carried back: start those stacks again from Den.
+
 ## Folders
 
 ```
