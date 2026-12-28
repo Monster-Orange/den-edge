@@ -94,6 +94,8 @@ container: den-edge          # the proxy container's name; must end in -edge
 
 `container` names the proxy container and the Docker network, project and socket proxy built from it (`<name>-edge`, `<name>-edge-live`, `<name>-edge-docker`). To run a second edge on one machine, give it its own home folder and its own `container`, ports and port pool: it then never touches the first edge's container. A server that adopted an edge under another name refuses to start when `container` disagrees with it.
 
+The edge gives a whole request 10 minutes to arrive (`respondingTimeouts.readTimeout=600s` on web and websecure; Traefik's own default is 60s, which cuts off a slow upload). A `readTimeout` for an entrypoint in `args:` replaces it for that entrypoint. The edge restarts once, the first time it gets the flag.
+
 The settings file is read when the server starts: after changing it, restart the service (`den-edge down`, then `den-edge up`). A setting the server does not know is refused with its name. A network in `networks` or `docker_labels` that does not exist stops the proxy from starting and the error is `network_missing`, naming it. `access_log` is not supported yet (see the issues).
 
 ## Route files (`routes.d/`)

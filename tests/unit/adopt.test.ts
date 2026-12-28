@@ -43,6 +43,13 @@ describe("adopt", () => {
     expect(m.containerId).toBe("c0ffee0000000000000000000000000000000000000000000000000000000001");
   });
 
+  it("adopts an edge made before the read limit flag, changing nothing (issue 3459)", async () => {
+    const m = fresh({ noReadLimit: true });
+    expect(await codeOf(() => adopt(input(m)))).toBeUndefined();
+    expect(mutating(m.calls)).toEqual([]);
+    expect(readSettings(m.settingsFile).args).toEqual([]);
+  });
+
   it("writes settings the server can read, from the running container", async () => {
     const m = fresh();
     await adopt(input(m));

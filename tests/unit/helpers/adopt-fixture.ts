@@ -12,6 +12,7 @@ export interface FixtureOptions {
   extraMount?: boolean;
   volumeMount?: boolean;
   extraArg?: boolean;
+  noReadLimit?: boolean;
   dockerLabels?: boolean;
   proxyIps?: string[];
   idleSeconds?: number;
@@ -135,7 +136,7 @@ function inspect(m: Machine, o: FixtureOptions) {
   return {
     Id: m.containerId,
     State: { Status: "running", StartedAt: "2026-12-01T00:00:00Z" },
-    Config: { Image: spec.image, Cmd: spec.command, Labels: { "den.edge.root": m.label, "den.edge.org": "acme" } },
+    Config: { Image: spec.image, Cmd: o.noReadLimit ? spec.command.filter((a) => !/readtimeout/i.test(a)) : spec.command, Labels: { "den.edge.root": m.label, "den.edge.org": "acme" } },
     Image: "sha256:abc",
     HostConfig: { PortBindings: Object.fromEntries(Object.entries(spec.ports).map(([k, v]) => [`${k}/tcp`, [{ HostPort: v }]])) },
     Mounts: mounts,
