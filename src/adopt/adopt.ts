@@ -3,7 +3,7 @@ import * as path from "path";
 import * as yaml from "yaml";
 import { EdgeError } from "../api/errors.js";
 import type { Route } from "../api/types.js";
-import { parseEdgeArgs } from "../edge/edge-args.js";
+import { parseEdgeArgs, readTimeoutArgs } from "../edge/edge-args.js";
 import { edgeCommand, EDGE_ACCESS_DIR, EDGE_LIVE_DIR } from "../edge/render.js";
 import { edgeSpecChanges, parseEdgeInspect, renderedEdgeSpec, type RunningEdge } from "../edge/spec.js";
 import type { EdgeConfig } from "../edge/types.js";
@@ -565,7 +565,12 @@ function derive(running: RunningEdge, container: string, folder: string, stackNe
   }
   if (unsupported.size) throw new AdoptError("unsupported_setting", [...unsupported]);
   const candidate: Candidate = { ...base, args };
-  const left = edgeSpecChanges(spec, renderedEdgeSpec(candidateConfig(candidate), folder, null), real);
+  const withReadLimit = readTimeoutArgs(base.httpsOn ? ["web", "websecure"] : ["web"], spec.command);
+  const left = edgeSpecChanges(
+    { ...spec, command: [...spec.command, ...withReadLimit] },
+    renderedEdgeSpec(candidateConfig(candidate), folder, null),
+    real,
+  );
   if (left.length) throw new AdoptError("unsupported_setting", left.map((c) => c.field));
   return {
     org,

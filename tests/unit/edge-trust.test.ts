@@ -81,6 +81,7 @@ describe("drift between a running edge and its settings", () => {
     expect(edgeCommandDrift(old, edgeCommand(edge))).toEqual([
       "forwarded-header trust",
       "upstream idle limit",
+      "request read limit",
       "API off",
     ]);
   });

@@ -118,3 +118,17 @@ export const API_FLAG = /^-{1,2}(api(\.|=|$)|configfile(=|$))/i;
 export function commandServesApi(cmd: readonly string[]): boolean {
   return cmd.some((a) => API_FLAG.test(a));
 }
+
+export function readTimeoutArgs(
+  entrypoints: readonly string[],
+  args: readonly string[],
+): string[] {
+  const set = new Set(args.map((a) => FLAG.exec(a)?.[2].toLowerCase()));
+  return entrypoints
+    .filter(
+      (ep) => !set.has(`entrypoints.${ep}.transport.respondingtimeouts.readtimeout`),
+    )
+    .map(
+      (ep) => `--entrypoints.${ep}.transport.respondingTimeouts.readTimeout=600s`,
+    );
+}
