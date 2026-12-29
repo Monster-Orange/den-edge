@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import * as yaml from "yaml";
-import { API_FLAG, parseEdgeArgs } from "./edge-args.js";
+import { API_FLAG, parseEdgeArgs, readTimeoutArgs } from "./edge-args.js";
 import { hostPort } from "./publish-addresses.js";
 import type { EdgeConfig } from "./types.js";
 
@@ -284,6 +284,7 @@ export function edgeCommand(cfg: EdgeConfig): string[] {
   const https = edgeHttps(cfg);
   const proxy = dockerProxyName(cfg.org);
   const labels = cfg.dockerLabels;
+  const own = parseEdgeArgs(cfg.args).keep;
   return [
     "--entrypoints.web.address=:80",
     ...(https ? ["--entrypoints.websecure.address=:443"] : []),
@@ -291,6 +292,7 @@ export function edgeCommand(cfg: EdgeConfig): string[] {
     `--providers.file.directory=${EDGE_LIVE_DIR}`,
     "--providers.file.watch=true",
     `--serversTransport.forwardingTimeouts.idleConnTimeout=${cfg.upstreamIdleSeconds ?? 1}s`,
+    ...readTimeoutArgs(https ? ["web", "websecure"] : ["web"], own),
     ...(labels
       ? [
           "--providers.docker=true",
@@ -302,7 +304,7 @@ export function edgeCommand(cfg: EdgeConfig): string[] {
     "--ping=true",
     "--log.level=WARN",
     ...accessLogArgs(cfg),
-    ...parseEdgeArgs(cfg.args).keep,
+    ...own,
   ];
 }
 
@@ -413,11 +415,13 @@ export function edgeCommandDrift(
           ? "PROXY protocol"
           : /^--serverstransport\./i.test(c)
             ? "upstream idle limit"
-            : /^--providers\.file\.directory/i.test(c)
-              ? "route folder"
-              : API_FLAG.test(c)
-                ? "API off"
-                : "its command",
+            : /readtimeout=/i.test(c)
+              ? "request read limit"
+              : /^--providers\.file\.directory/i.test(c)
+                ? "route folder"
+                : API_FLAG.test(c)
+                  ? "API off"
+                  : "its command",
     );
   return [...what];
 }
