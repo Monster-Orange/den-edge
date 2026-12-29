@@ -10,7 +10,6 @@ import { sh } from "../dist/edge/exec.js";
 const DEN = process.env.DEN_BUILD;
 if (!DEN) throw new Error("set DEN_BUILD to a built Den checkout");
 const REF = process.env.DEN_REF || "unknown";
-const DRY_RUN = process.env.DRY_RUN === "1";
 
 const HTTPS = 18593;
 const ORG = "rehearse";
@@ -197,7 +196,6 @@ const codeOf = async (call) => {
 
 const dens = [];
 try {
-  if (DRY_RUN) log("DRY RUN: this run does not count. It looks for script bugs.");
   log(`Den under test: ${REF}`);
   log(`rehearsal folder ${dir}`);
   fs.mkdirSync(home, { recursive: true });
@@ -239,20 +237,8 @@ try {
   for (const [file, text] of snapshot()) {
     if (file.startsWith("claims/") || file.startsWith("dynamic/stack-")) log(`--- ${file}\n${text}`);
   }
-  let adopted = edgeCli("adopt", fs.realpathSync(folder));
+  const adopted = edgeCli("adopt", fs.realpathSync(folder));
   check("adopt takes over the folder as the Dens wrote it", adopted.code === 0, adopted.out.trim().slice(0, 200));
-  if (DRY_RUN && adopted.out.includes("den_too_old")) {
-    log("DRY RUN ONLY: adding the marker a Den with PR 3050 writes (edgeMarker: 1), to find script bugs further on");
-    for (const [file, text] of snapshot()) {
-      const full = path.join(folder, file);
-      const mark = (json) => JSON.stringify({ ...JSON.parse(json), edgeMarker: 1 });
-      if (file.startsWith("claims/") && file !== "claims/ghost.json") write(full, mark(text.toString()));
-      const [first, ...rest] = text.toString().split("\n");
-      if (file.startsWith("dynamic/") && first.startsWith("# den-claim: "))
-        write(full, ["# den-claim: " + mark(first.slice("# den-claim: ".length)), ...rest].join("\n"));
-    }
-    adopted = edgeCli("adopt", fs.realpathSync(folder));
-  }
   if (adopted.code !== 0) throw new Error("adopt failed");
   check("adopt keeps the container", containerId() === before);
   check("adopt names the claim of the Den that is gone", adopted.out.includes("ghost"));
@@ -269,7 +255,7 @@ try {
   check(
     "Den writes nothing into the adopted folder",
     written.length === 0,
-    written.length ? `Den changed: ${written.join(", ")}; expected on a Den without PR 3050` : "",
+    written.length ? `Den changed: ${written.join(", ")}` : "",
   );
   restore(left, written);
   one.set('web: "web:80"');
@@ -340,6 +326,5 @@ try {
   docker("volume", "rm", `${EDGE}-live`);
   const failed = results.filter((r) => !r.ok);
   log(failed.length ? `RESULT: fail: ${failed.map((r) => r.name).join("; ")}` : "RESULT: pass");
-  if (DRY_RUN) log("DRY RUN: this result does not count.");
   if (failed.length) process.exitCode = 1;
 }
