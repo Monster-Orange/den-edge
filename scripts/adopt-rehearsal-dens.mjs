@@ -23,7 +23,7 @@ const APP = "Hostname";
 
 const cli = path.resolve("dist/cli.js");
 const run = promisify(execFile);
-const dir = fs.mkdtempSync("/tmp/rh-");
+const dir = fs.realpathSync(fs.mkdtempSync("/tmp/rh-"));
 const home = path.join(dir, "home");
 const folder = path.join(dir, "edge");
 const logFile = process.env.CHECK_OUT || path.join(dir, "rehearsal.log");
@@ -194,11 +194,22 @@ const codeOf = async (call) => {
   }
 };
 
+const listed = sh("docker", ["ps", "-a", "--format", "{{.Names}}"]);
+if (listed.code !== 0) throw new Error(`docker is not available: ${listed.err}`);
+const inTheWay = listed.out.split("\n").filter((n) => [EDGE, "shop-main-web-1", "blog-main-web-1"].includes(n));
+if (inTheWay.length) throw new Error(`these containers exist and the cleanup would remove them: ${inTheWay.join(", ")}`);
+
 const dens = [];
 try {
   log(`Den under test: ${REF}`);
   log(`rehearsal folder ${dir}`);
   fs.mkdirSync(home, { recursive: true });
+  const plugin = sh("docker", [
+    "info",
+    "-f",
+    '{{range .ClientInfo.Plugins}}{{if eq .Name "compose"}}{{.Path}}{{end}}{{end}}',
+  ]).out.trim();
+  if (plugin) write(path.join(home, ".docker", "config.json"), JSON.stringify({ cliPluginsExtraDirs: [path.dirname(plugin)] }));
   makeRepo("shop");
   makeRepo("blog");
   const one = makeDen(1, "shop");
@@ -261,6 +272,7 @@ try {
   one.set('web: "web:80"');
 
   let edge = await serverStart();
+  await edge.status();
   check("the server starts no second container", !docker("ps", "-a", "--filter", "name=^den-edge$", "-q").out.trim());
   check("the server's first apply keeps the container", containerId() === before);
   check("both stacks answer after the server's first apply", await serves(SHOP, BLOG));
