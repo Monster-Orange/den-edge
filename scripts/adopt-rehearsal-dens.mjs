@@ -303,6 +303,10 @@ try {
   check("the other stack and its added route still answer", await serves(SHOP, EXTRA));
 
   const applied = containerId();
+  one.edgeOff();
+  two.edgeOff();
+  log("both Dens have edge.server: off before the outage, so nothing waits on a person during it");
+  check("both stacks' addresses still answer with the setting off", await serves(SHOP, EXTRA));
   await serverStop();
   const undone = edgeCli("adopt", "--undo");
   check("undo runs", undone.code === 0);
@@ -312,12 +316,11 @@ try {
     fs.existsSync(path.join(folder, "claims", "ghost.json")) &&
       fs.existsSync(path.join(folder, "dynamic", "stack-ghost.yml")),
   );
-  one.edgeOff();
-  two.edgeOff();
-  log("after undo both Dens have edge.server: off, so their stacks use the old edge again");
   check("the old manager's next edge up runs", one.run("edge", "up").code === 0);
   check("the old manager's next edge up keeps the same container", containerId() === applied);
+  check("the stack left running answers before any web restart", await serves(SHOP, EXTRA));
   one.run("web", "restart", "--no-open");
+  two.run("web", "restart", "--no-open");
   check("the stack left running answers after undo, with its added route", await serves(SHOP, EXTRA));
   check("the stack that was taken down stays gone after undo", await stopsServing(BLOG));
 } catch (e) {
