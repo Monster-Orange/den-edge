@@ -68,6 +68,14 @@ describe("adopt", () => {
     expect(readSettings(m.settingsFile).serviceLabel).toBe("com.acme.edge-trial");
   });
 
+  it.each(["123", "1.0", "true", "null"])("writes the label %j back as a string", async (label) => {
+    const m = machine();
+    fs.mkdirSync(path.dirname(m.settingsFile), { recursive: true });
+    fs.writeFileSync(m.settingsFile, `service_label: "${label}"\n`);
+    await adopt(input(m));
+    expect(readSettings(m.settingsFile).serviceLabel).toBe(label);
+  });
+
   it("leaves a marker in the folder and imports each stack route file as a claim of its Den", async () => {
     const m = fresh();
     const result = await adopt(input(m));

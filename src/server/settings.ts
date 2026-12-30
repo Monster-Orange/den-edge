@@ -123,6 +123,27 @@ function serviceLabel(value: unknown): string | null {
   return typeof value === "string" && SERVICE_LABEL.test(value) ? value : null;
 }
 
+export function readServiceLabel(file: string): string | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
+  }
+  let value: unknown;
+  try {
+    const raw: unknown = yaml.parse(text);
+    value = isObject(raw) ? raw.service_label : undefined;
+  } catch {
+    value = /^service_label:[ \t]*["']?(.*?)["']?[ \t]*$/m.exec(text)?.[1];
+  }
+  if (value === undefined) return undefined;
+  const label = serviceLabel(value);
+  if (label === null) throw new SettingsError("service_label", file);
+  return label;
+}
+
 export const orgOfContainer = (container: string): string => container.slice(0, -"-edge".length);
 
 function domains(value: unknown): Domain[] | null {

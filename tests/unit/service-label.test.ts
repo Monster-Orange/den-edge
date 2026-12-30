@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { readSettings, SettingsError } from "../../src/server/settings.js";
+import { readServiceLabel, readSettings, SettingsError } from "../../src/server/settings.js";
 import { down, up, type ServiceDeps } from "../../src/service/manage.js";
 
 let home: string;
@@ -81,5 +81,27 @@ describe("the launchd job's home", () => {
   it("is the one that ran up, so the server reads the same folders", async () => {
     await up(deps());
     expect(fs.readFileSync(agent("com.den-edge.server"), "utf-8")).toContain(`<key>HOME</key><string>${home}</string>`);
+  });
+});
+
+describe("the label that up and down read", () => {
+  it.each([
+    "service_label: com.acme.edge-trial\nports: nonsense",
+    "service_label: com.acme.edge-trial\nno_such_setting: 1",
+    "service_label: com.acme.edge-trial\nports: [unclosed",
+  ])("is found whatever else is wrong: %j", (text) => {
+    expect(readServiceLabel(settings(text))).toBe("com.acme.edge-trial");
+  });
+
+  it("is unset without a file, without the setting, or when a broken file doesn't name it", () => {
+    expect(readServiceLabel(path.join(home, "none.yml"))).toBeUndefined();
+    expect(readServiceLabel(settings("ports: nonsense"))).toBeUndefined();
+    expect(readServiceLabel(settings("ports: [unclosed"))).toBeUndefined();
+  });
+
+  it("refuses a bad label, so down never falls back to another edge's job", () => {
+    expect(() => readServiceLabel(settings("service_label: a b"))).toThrow(
+      expect.objectContaining({ key: "service_label" }),
+    );
   });
 });
