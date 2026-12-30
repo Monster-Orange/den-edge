@@ -6,18 +6,20 @@ export interface UnitOptions {
   cli: string;
   path: string;
   log: string;
+  home?: string;
+  label?: string;
 }
 
 const xml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function launchdPlist({ node, cli, path, log }: UnitOptions): string {
+export function launchdPlist({ node, cli, path, log, home, label = LAUNCHD_LABEL }: UnitOptions): string {
   const s = (v: string) => `<string>${xml(v)}</string>`;
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
     "<dict>",
-    `  <key>Label</key>${s(LAUNCHD_LABEL)}`,
+    `  <key>Label</key>${s(label)}`,
     "  <key>ProgramArguments</key>",
     "  <array>",
     `    ${s(node)}`,
@@ -25,7 +27,7 @@ export function launchdPlist({ node, cli, path, log }: UnitOptions): string {
     `    ${s("serve")}`,
     "  </array>",
     "  <key>EnvironmentVariables</key>",
-    `  <dict><key>PATH</key>${s(path)}</dict>`,
+    `  <dict><key>PATH</key>${s(path)}${home ? `<key>HOME</key>${s(home)}` : ""}</dict>`,
     "  <key>RunAtLoad</key><true/>",
     "  <key>KeepAlive</key><true/>",
     `  <key>StandardOutPath</key>${s(log)}`,

@@ -60,6 +60,14 @@ describe("adopt", () => {
     expect(settings.networks).not.toContain("acme-edge");
   });
 
+  it("keeps a service_label someone had set, so up still installs their job", async () => {
+    const m = machine();
+    fs.mkdirSync(path.dirname(m.settingsFile), { recursive: true });
+    fs.writeFileSync(m.settingsFile, "service_label: com.acme.edge-trial\n");
+    await adopt(input(m));
+    expect(readSettings(m.settingsFile).serviceLabel).toBe("com.acme.edge-trial");
+  });
+
   it("leaves a marker in the folder and imports each stack route file as a claim of its Den", async () => {
     const m = fresh();
     const result = await adopt(input(m));

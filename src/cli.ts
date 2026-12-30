@@ -11,7 +11,7 @@ import { connectEdge } from "./client/client.js";
 import { sh } from "./edge/exec.js";
 import { caRoot } from "./server/certs.js";
 import { startServer } from "./server/serve.js";
-import { defaultSettingsFile } from "./server/settings.js";
+import { defaultSettingsFile, readSettings } from "./server/settings.js";
 import { down, up, type ServiceDeps } from "./service/manage.js";
 
 
@@ -25,6 +25,7 @@ const admin = () => adminToken(defaultStateDir());
 const service = (): ServiceDeps => ({
   platform: process.platform,
   home: os.homedir(),
+  label: readSettings(defaultSettingsFile()).serviceLabel,
   uid: process.getuid?.() ?? 0,
   node: process.execPath,
   path: process.env.PATH ?? "",

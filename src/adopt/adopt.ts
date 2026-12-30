@@ -7,6 +7,7 @@ import { parseEdgeArgs, readTimeoutArgs } from "../edge/edge-args.js";
 import { edgeCommand, EDGE_ACCESS_DIR, EDGE_LIVE_DIR } from "../edge/render.js";
 import { edgeSpecChanges, parseEdgeInspect, renderedEdgeSpec, type RunningEdge } from "../edge/spec.js";
 import type { EdgeConfig } from "../edge/types.js";
+import { readSettings } from "../server/settings.js";
 import { openRegistry } from "../registry/registry.js";
 import type { Exec } from "../server/exec-type.js";
 import { acquireLock } from "../server/lock.js";
@@ -666,6 +667,14 @@ function restore(folder: string, settingsFile: string, kept: Kept): void {
 
 const dropBackup = (folder: string): void => fs.rmSync(path.join(folder, BACKUP_DIR), { recursive: true, force: true });
 
+function serviceLabelIn(settingsFile: string): string | undefined {
+  try {
+    return readSettings(settingsFile).serviceLabel;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function adopt(input: AdoptInput): Promise<AdoptResult> {
   const { folder, stateDir, settingsFile } = input;
   const container = containerName(folder);
@@ -684,13 +693,15 @@ export async function adopt(input: AdoptInput): Promise<AdoptResult> {
       ]);
       stackNetworks.delete(container);
       const derived = derive(running, container, folder, stackNetworks);
+      const label = serviceLabelIn(settingsFile);
 
       const kept = backUp(folder, settingsFile);
       let pointer = false;
       try {
         await importAll(folder, sets);
         fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-        writeFileAtomic(settingsFile, derived.text, { mode: 0o600 });
+        const labelLine = label ? `service_label: ${label}\n` : "";
+        writeFileAtomic(settingsFile, derived.text + labelLine, { mode: 0o600 });
         writeFileAtomic(markerOf(folder), JSON.stringify({ api: 1, container, org: derived.org, settingsFile, kept }, null, 2));
         fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
         writeFileAtomic(pointerFile(stateDir), JSON.stringify({ root: folder }), { mode: 0o600 });
