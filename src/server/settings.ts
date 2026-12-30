@@ -33,6 +33,7 @@ export interface Settings {
   proxyProtocolTrustedIps?: string[];
   upstreamIdleSeconds?: number;
   container?: string;
+  serviceLabel?: string;
 }
 
 export const defaultSettingsFile = (): string =>
@@ -98,6 +99,7 @@ export function readSettings(file: string): Settings {
         Object.entries(value).map(([from, to]) => [home(from) as string, to as string]),
       );
     } else if (key === "container") settings.container = containerName(value) ?? bad(key);
+    else if (key === "service_label") settings.serviceLabel = serviceLabel(value) ?? bad(key);
     else if (key === "publish_addresses") settings.publishAddresses = parsePublishAddresses(value);
     else if (key === "proxy_protocol") {
       if (!isObject(value) || !strings(value.trusted_ips)) return bad(key);
@@ -113,6 +115,33 @@ const CONTAINER_NAME = /^[a-z0-9][a-z0-9-]*-edge$/;
 
 function containerName(value: unknown): string | null {
   return typeof value === "string" && CONTAINER_NAME.test(value) ? value : null;
+}
+
+const SERVICE_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function serviceLabel(value: unknown): string | null {
+  return typeof value === "string" && SERVICE_LABEL.test(value) ? value : null;
+}
+
+export function readServiceLabel(file: string): string | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
+  }
+  let value: unknown;
+  try {
+    const raw: unknown = yaml.parse(text);
+    value = isObject(raw) ? raw.service_label : undefined;
+  } catch {
+    value = /^service_label:[ \t]*["']?(.*?)["']?[ \t]*$/m.exec(text)?.[1];
+  }
+  if (value === undefined) return undefined;
+  const label = serviceLabel(value);
+  if (label === null) throw new SettingsError("service_label", file);
+  return label;
 }
 
 export const orgOfContainer = (container: string): string => container.slice(0, -"-edge".length);

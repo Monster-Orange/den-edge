@@ -90,9 +90,12 @@ networks: []                  # Docker networks the proxy joins; each must exist
 # docker_labels: { network: apps-network }   # turns the Docker provider on; the network must exist
 image: traefik:v3.7.17
 container: den-edge          # the proxy container's name; must end in -edge
+service_label: com.den-edge.server # macOS: the login service's launchd label
 ```
 
 `container` names the proxy container and the Docker network, project and socket proxy built from it (`<name>-edge`, `<name>-edge-live`, `<name>-edge-docker`). To run a second edge on one machine, give it its own home folder and its own `container`, ports and port pool: it then never touches the first edge's container. A server that adopted an edge under another name refuses to start when `container` disagrees with it.
+
+`service_label` names the launchd job that `up` installs and `down` removes, so a second den-edge on one Mac can have its own. Run `den-edge down` before changing it, or the job under the old label stays. Linux ignores it.
 
 The edge gives a whole request 10 minutes to arrive (`respondingTimeouts.readTimeout=600s` on web and websecure; Traefik's own default is 60s, which cuts off a slow upload). A `readTimeout` for an entrypoint in `args:` replaces it for that entrypoint. The edge restarts once, the first time it gets the flag.
 

@@ -9,6 +9,7 @@ import { compareVersions, LAUNCHD_LABEL, launchdPlist, SYSTEMD_UNIT, systemdUnit
 export interface ServiceDeps {
   platform: NodeJS.Platform;
   home: string;
+  label?: string;
   uid: number;
   node: string;
   path: string;
@@ -37,9 +38,11 @@ function proxyDirOf(deps: ServiceDeps): string {
   }
 }
 
+const labelOf = (deps: ServiceDeps): string => deps.label ?? LAUNCHD_LABEL;
+
 const unitFile = (deps: ServiceDeps): string =>
   deps.platform === "darwin"
-    ? path.join(deps.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
+    ? path.join(deps.home, "Library", "LaunchAgents", `${labelOf(deps)}.plist`)
     : path.join(deps.home, ".config", "systemd", "user", SYSTEMD_UNIT);
 
 function assertPlatform(deps: ServiceDeps): void {
@@ -62,7 +65,7 @@ function install(deps: ServiceDeps): string {
 }
 
 function unload(deps: ServiceDeps): void {
-  if (deps.platform === "darwin") deps.exec("launchctl", ["bootout", `gui/${deps.uid}/${LAUNCHD_LABEL}`]);
+  if (deps.platform === "darwin") deps.exec("launchctl", ["bootout", `gui/${deps.uid}/${labelOf(deps)}`]);
   else deps.exec("systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT]);
 }
 
@@ -89,7 +92,7 @@ export async function up(deps: ServiceDeps): Promise<UpResult> {
   }
   const cli = install(deps);
   const log = path.join(stateDirOf(deps), "server.log");
-  const options = { node: deps.node, cli, path: deps.path, log };
+  const options = { node: deps.node, cli, path: deps.path, log, home: deps.home, label: labelOf(deps) };
   const file = unitFile(deps);
   unload(deps);
   if (before !== null && (await deps.running()) !== null) await deps.shutdown();
